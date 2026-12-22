@@ -8,10 +8,15 @@ android {
         applicationId 'com.jonathancruzate.museambient'
         minSdk 26
         targetSdk 30
-        versionCode 20
-        versionName '0.5.3'
+        versionCode 21
+        versionName '0.6.0'
     }
     buildTypes { release { minifyEnabled false } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
-dependencies { /* framework only, deliberately no AndroidX / Compose */ }
+dependencies { /* framework only, deliberately no AndroidX / Compose.
+       v0.6.0: optional Shizuku boost uses the vendored official
+       dev.rikka.shizuku 13.1.5 jars in app/libs (extracted
+       classes.jar, local-only build input; AAR+POM provenance in
+       app/libs-src, hashes in docs/v0.6.0-shizuku-boost-2026-12-22.md).
+       The canonical build is build.sh, which wires them in. */ }

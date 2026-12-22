@@ -6,6 +6,7 @@ public class MainActivity extends Activity {
     private AmbientView preview; private EditText artUrl, museUrl, interval, museEvery;
     private CheckBox cbClock, cbWeather, cbLabel, cbDim, cbMuseCards, cbMuseMsg;
     private RadioButton rbDash, rbArt, rbRotate;
+    private TextView boostStatus; private Button boostRequest, boostSetScreensaver;
     @Override protected void onCreate(Bundle s){ super.onCreate(s);
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.BLACK);
         preview=new AmbientView(this); root.addView(preview,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,3f));
@@ -25,6 +26,25 @@ public class MainActivity extends Activity {
         form.addView(cbClock); form.addView(cbWeather); form.addView(cbLabel); form.addView(cbDim); form.addView(cbMuseCards); form.addView(cbMuseMsg);
         Button save=new Button(this); save.setText("Save settings"); save.setOnClickListener(new View.OnClickListener(){public void onClick(View v){save();}}); form.addView(save);
         Button start=new Button(this); start.setText(getString(R.string.start_dream)); start.setOnClickListener(new View.OnClickListener(){public void onClick(View v){startDream();}}); form.addView(start);
+        // v0.6.0 optional Shizuku boost: quiet status line always,
+        // grant REQUEST button only when Shizuku is installed and
+        // running but ungranted, set-as-screensaver only when the
+        // boost is on. Absent Shizuku means no nag and no change.
+        boostStatus=new TextView(this); boostStatus.setTextColor(Color.LTGRAY); form.addView(boostStatus);
+        boostRequest=new Button(this); boostRequest.setText("Request Shizuku access (optional)");
+        boostRequest.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+            String err=ShizukuBoost.requestPermission(MainActivity.this);
+            Toast.makeText(MainActivity.this, err==null?"Request sent. Approve Muse Ambient inside Shizuku.":err, Toast.LENGTH_LONG).show();
+            refreshBoost(); }}); form.addView(boostRequest);
+        boostSetScreensaver=new Button(this); boostSetScreensaver.setText("Set as system screensaver (Boost)");
+        boostSetScreensaver.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+            boostSetScreensaver.setEnabled(false);
+            new Thread(new Runnable(){public void run(){
+                final String err=ShizukuBoost.setAsScreensaver(MainActivity.this);
+                runOnUiThread(new Runnable(){public void run(){
+                    boostSetScreensaver.setEnabled(true);
+                    Toast.makeText(MainActivity.this, err==null?"Muse Ambient is now the system screensaver (lane=shizuku).":err, Toast.LENGTH_LONG).show();
+                    refreshBoost(); }}); }}).start(); }}); form.addView(boostSetScreensaver);
         TextView hint=new TextView(this); hint.setText(getString(R.string.settings_hint)); hint.setTextColor(Color.LTGRAY); form.addView(hint);
         sv.addView(form); root.addView(sv,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,2f));
         setContentView(root);
@@ -43,7 +63,14 @@ public class MainActivity extends Activity {
         try{ Object dm=getSystemService("dream"); Method m=dm.getClass().getMethod("startDreaming",boolean.class); m.invoke(dm,false); return; }catch(Exception ignored){}
         try{ startActivity(new Intent(android.provider.Settings.ACTION_DREAM_SETTINGS)); }catch(Exception e){ Toast.makeText(this,getString(R.string.settings_hint),Toast.LENGTH_LONG).show(); }
     }
-    @Override protected void onResume(){ super.onResume(); preview.start(); preview.requestFocus(); }
+    private void refreshBoost(){
+        if(boostStatus==null) return;
+        ShizukuBoost.State s=ShizukuBoost.state(this);
+        boostStatus.setText(ShizukuBoost.uiState(this));
+        boostRequest.setVisibility(s.installed&&s.running&&!s.granted?View.VISIBLE:View.GONE);
+        boostSetScreensaver.setVisibility(s.boostOn()?View.VISIBLE:View.GONE);
+    }
+    @Override protected void onResume(){ super.onResume(); preview.start(); preview.requestFocus(); refreshBoost(); }
     @Override protected void onPause(){ preview.stop(); super.onPause(); }
     @Override public boolean onKeyDown(int k, KeyEvent e){ if(k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT){ preview.onKeyDown(k,e); return true; } return super.onKeyDown(k,e); }
 }

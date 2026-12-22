@@ -993,3 +993,423 @@ the TV after a `pm trim-caches` + reboot cycle: the "Muse Ambient"
 card renders complete (full M, badge, full name) focused and
 unfocused (`~/workspace/muse-app-logos/banner-fix-2026-11-22/bitmap-fix-ambient-focused.png`,
 `bitmap-fix-gadget-focused.png`).
+---
+
+## v0.4.4 (2026-11-23) — Readability overhaul: KEEP IT LIGHT
+
+Built to the Gemini overhaul consult
+(`~/workspace/shield/gemini-overhaul-consult.md`, model
+gemini-4-neon-high in agy) under Jonathan's directive from his
+2026-11-23 photo of the TV: the screensaver "needs a visual
+overhaul", KEEP IT LIGHT, fix layout and readability only. No dark
+overhaul; the light plaster theme stays. The Art face is untouched
+(AmbientView.java hash unchanged). Feed schema unchanged (the
+calendar's per-day event titles were already carried in the feed's
+`calendar` field; MUSE-FEED.md untouched). Point by point against
+his 7-point spec:
+
+1. **Light theme kept.** Same warm plaster backdrop and paper
+   register; only hierarchy, size, weight, and contrast changed.
+2. **Hierarchy and 10-foot readability.** Clock stays hero left
+   (Newsreader Regular 280 at y140); date (Source Sans Medium 72)
+   and weather (68) enlarged; the datum rule moved up from y1040 to
+   y740. NEXT is now one inline sentence at 72 ("Next:" in accent
+   SemiBold via spans, then title, then time; the title trims
+   before the time when the sentence would exceed two lines)
+   instead of tiny stacked labels.
+3. **Rebalanced layout.** The pinned ledger rows sit directly
+   under the datum (NEXT y788, HOME y996, DAISY y1112, no reflow),
+   so the left column is no longer mostly empty; presence is a
+   label-rail row (SemiBold 56 tracked label in a 240 rail, value
+   68 at x508). Daisy's row renders status SemiBold + note Regular
+   64 inline. The calendar moved up to y140, level with the clock.
+4. **Calendar emphasis.** Today is a FILLED accent tile (rounded
+   12, #24424D at 0.94, warm-paper #F2EFE9 fake-bold numeral; night
+   variant: fill 0.50, night-accent inner border, #D8CFC2 ink).
+   Dots are retired: upcoming event days carry the first event's
+   title as a 44 px label clamped to 228 px plus a +N tally at the
+   numeral baseline; past days are numerals only. Grid: month
+   Newsreader Regular 112, weekday headers SemiBold 44, numerals
+   Newsreader Regular 76, faint week hairlines at 0.10.
+5. **Dash items promoted.** The Muse Dash leaves the footer and
+   gets a full-width bottom rail (datum y1600, content
+   y1656..1956): accent bar at x240, MUSE DASH header column with
+   a plain "1 / 2" page tally, lines in upright Source Sans Medium
+   68 at a 108 stride, three per page, paging every 20 s when
+   there are 4-6 items (300 ms opacity crossfade). With no items
+   the whole rail, datum included, dissolves. The old footer
+   single-voice register and its 45 s note/Dash rotation are
+   gone; the remaining voice slot at the left column foot carries
+   Now Playing (preempts) or the Muse note (Newsreader Italic 64,
+   MUSE attribution pinned at y1504).
+6. **Contrast and weight up.** Ink deepened #2B2724 to #1C1917,
+   accent #2F4F5B to #24424D, night parchment #9A9083 to #B5AA9C
+   (night accent #7D9CA8 unchanged). Night keeps all promoted
+   sizes (clock 0.78, date 0.72, weather 0.68, each on its own
+   line; the old night date+temp condensation is gone);
+   HOME/NEXT/note still suppress at night, DAISY shows away-only,
+   the calendar whispers and hides only in house Night mode, and
+   Dash rail lines render at parchment 0.56.
+7. **Proof standard.** Legibility is judged at couch distance:
+   full-res crops plus a 25% downscaled render of the full frame
+   (960x540), per the standard Jonathan set 2026-11-23. The Wyze
+   camera no longer frames the TV (fabric in view), so the
+   downscaled screencap is the couch proxy.
+
+Implementation notes: mixed-weight inline rows use a private
+FaceSpan (MetricAffectingSpan) because TypefaceSpan(Typeface)
+needs API 28 and minSdk is 26; NEXT line count is measured with
+StaticLayout against the row's own paint; spans carry the Daisy
+row colours so day/away/night render from one build. The Daily
+Brief broadside moved to x240 y820 w2320 and now also dissolves
+the calendar and the rail while it shows.
+
+Verification: build clean via build.sh; aapt2 badging shows
+versionCode 15 / versionName 0.4.4 and `provides-component:'dream'`;
+apksigner v2 + v3 true. APK: Muse-Ambient-0.4.4.apk, 1,735,743
+bytes, SHA-256
+`e6c36a015f1d3dcf20ac19eb9c6a99133f948ef2eb18a966168aa6bc52100495`.
+
+**Installed 2026-11-23**: `install -r` over v0.4.3 via the tailnet
+lane. On-device read-back: versionName 0.4.4 / versionCode 15;
+`screensaver_components` still Muse Ambient; `screen_off_timeout`
+untouched at 300000.
+
+**Dream verification (2026-11-23, natural idle window, nothing
+forced)**: the living room was actively watching Dune: Part Two
+(Max app) from before 21:30; viewing ended about 22:10 and the
+dream started on its own timeout. Captures
+`~/workspace/shield/muse-ambient-v044-dream-a.png` (10:11 PM),
+`-b.png` (byte-identical frame), `-c.png` (10:12 PM), plus 25%
+downscales (`-25pct.png`), day palette, house mode Home, all with
+live feed data. `screen_off_timeout` was never touched (read back
+300000). Couch-distance verdicts at 25% (960x540): clock PASS;
+date/weather/mode PASS; NEXT one-liner PASS (live roll-over: the
+10:00 PM "Jonathan's Injection" had passed, showing "Next: Gym-
+Glutes, Tomorrow, 7:00 AM"); HOME (Stephany) and DAISY ("Home,
+collar fix at home, 8 min ago") rows PASS; today's FILLED tile
+(23, "File for U..." label, +6 tally) PASS; event-day labels
+(Gym- Glutes, Black Friday, Church, ...) PASS. **Muse Dash rail
+lines FAIL**: the rail header and page tally render, but the
+lines region contains zero text pixels in all three frames (two
+distinct frames, clock advanced) while the live feed carries 6
+dash lines; the tally also renders clipped at its left edge. The
+Dash promotion does not render its lines on device in v0.4.4;
+a fix and a re-verification capture are OWED. The Wyze camera no
+longer frames the TV (fabric in view), so the downscaled
+screencap is the couch proxy, per the proof standard.
+
+---
+
+## v0.4.5 (2026-11-24) — Dash rail page-flip fix
+
+Fixes the one FAIL from the v0.4.4 couch verification: the promoted
+Muse Dash rail rendered its header and page tally but never its
+lines after the first page flip.
+
+**Root cause (two layers, both in DashboardView's fade plumbing).**
+`fadeView(v, false, ...)` attaches an end listener that flips the
+view to GONE when its fade-out completes at alpha 0.
+`fadeView(v, true, ...)` only animates alpha; it never restores
+visibility. `refreshDashPage()` faded the lines block out (300 ms),
+then at 320 ms swapped the page and faded back in, the only fade-in
+call site in the file that did not set VISIBLE first (the note,
+Now Playing, and brief paths all do). So the first flip left the
+block GONE with alpha back at 1: the tally, which lives in the
+never-faded header block, advanced to "2 / 2" while the lines
+region stayed empty, and `refreshDashPage()`'s own
+`getVisibility() != VISIBLE` guard then blocked every later flip.
+The state was permanent until the next feed-signature change
+re-ran populateDash. Capture evidence from v0.4.4: tally "2 / 2",
+zero dark pixels in the lines region across three frames.
+Second layer, found while verifying this fix: even with VISIBLE
+restored in the swap, the fade-out animator's final frame and its
+GONE-setting listener can land after the swap on a busy dream UI
+thread, re-hiding the block behind the fade-in (one v0.4.5
+verification frame caught exactly that: tally "2 / 2", lines
+empty). The swap now cancels the tracked fade-out animator before
+restoring visibility, so no stale listener can fire afterwards.
+
+**The fix** (DashboardView.java only; feed schema and the Art face
+untouched):
+- The rail's page fade-out is a tracked `dashFadeAnimator` instead
+  of an anonymous fadeView call. The page-swap runnable cancels it
+  first, then `showDashPage(target)`, then
+  `dashLinesBlock.setVisibility(VISIBLE)`, then the fade-in.
+- `populateDash()` bumps a `dashFadeGen` generation counter (a
+  swap runnable queued by an older populate bails), cancels any
+  in-flight rail fade, and pins the block's alpha back to 1, so a
+  re-populate can never inherit a half-faded or GONE lines block.
+- The swap also bails while the Daily Brief broadside is showing
+  (populateDash restores the rail when the brief exits).
+- Tally: the header column widens 320 to 336 panel px and
+  `dashPageTv` takes MATCH_PARENT width, so the tally always has
+  the full column (its WRAP_CONTENT measurement squeezed the first
+  glyph against the column edge in the v0.4.4 captures).
+
+**Verification**: build clean via build.sh; aapt2 badging shows
+versionCode 16 / versionName 0.4.5 and `provides-component:'dream'`;
+apksigner v2 + v3 true. APK: Muse-Ambient-0.4.5.apk, 1,735,743
+bytes, SHA-256
+`836eef17a8145308e85bf9b4e9aec409678ca9eaa59595ddc835de656c2a70c5`.
+
+**Installed 2026-11-24**: `install -r` over v0.4.4 via the tailnet
+lane. On-device read-back: versionName 0.4.5 / versionCode 16;
+`screensaver_components` still Muse Ambient;
+`screen_off_timeout` restored to 300000 and re-read after every
+capture round.
+
+**Dream verification (2026-11-24, night palette, house mode
+Home, nothing interrupted: the Shield sat idle in the Tailscale
+app with no playback; dreams were prompted with
+`service call dreams 1`)**: the live feed carried 6 dash lines
+(2 pages). Page 1 rendered and read clean at the 25% couch
+downscale (`~/workspace/shield/muse-ambient-v045-dream-a-25pct.png`:
+"8:30 AM File for Unemployment", "8:30 AM K-Pulse Next Month
+Check", "11:30 AM The Hunger Games: Sunrise on the Reaping",
+tally "1 / 2" complete and unclipped). One frame then caught the
+animator race above (tally "2 / 2", lines empty,
+`muse-ambient-v045-flip-p3.png`), which the cancel-in-swap
+hardening closes. After that hardening, a 14-frame burst at ~14 s
+spacing (`muse-ambient-v045-burst-01/05/13.png` kept) shows the
+rail alternating page 1 / page 2 / page 1 / page 2 / page 1 /
+page 2 with BOTH pages' lines rendered in every frame: no
+empty-lines frame in 13 dream frames. Page 2 at 25%
+(`muse-ambient-v045-burst-05-25pct.png`, tally "2 / 2"): "11:00 AM
+Mika Walking Daisy", "Fold8: confirm the $1,415.36 charge
+reprocessed", "Fi Fold8 return: FedEx paperless drop-off owed
+today", all readable at couch distance in the night whispered
+tier (parchment 0.56); the day tier is higher contrast still.
+Verdict: PASS, the v0.4.4 FAIL is closed. The Wyze camera no
+longer frames the TV (fabric in view), so the downscaled
+screencap is the couch proxy, per the proof standard.
+
+One process note: the first verification round crossed midnight,
+and at 00:01:40 EST the producer's today-ET gate correctly
+dropped the `dash` field (dash-items.json still carried
+2026-11-23), so the rail dissolved mid-round, by design, until
+the items were recompiled for 2026-11-24 and the producer
+republished. Not a defect: the rail follows the feed, and the
+feed follows the Dash compilation's date.
+
+
+## v0.5.0 addendum (2026-11-29): the Render B rebuild
+
+Ordered after Jonathan called the v0.4.5 face "a mess" (muddy
+brown night inversion, lopsided layout, mid-word truncated calendar
+labels, dim clipped rail) and approved the Render B mock
+(`renders/render-b-calendar.png`, source `render-b-calendar.html`)
+the same night. DashboardView only; the Art face (AmbientView) is
+untouched, and Now Playing preemption plus the Daily Brief
+broadside behave exactly as before.
+
+- **One theme, day and night.** The parchment night inversion is
+  deleted. Night detection is unchanged (house Night mode or
+  23:00-06:30), but night now fades in a single black veil
+  (`nightDim`, alpha 0.48) above the whole dashboard and the
+  plaster backdrop behind it: the identical paper design, uniformly
+  dimmer. The calendar no longer hides in house Night mode, and
+  the ledger, NEXT, note and status lines no longer suppress at
+  night. The dusk ramp now stands down at night (the veil owns
+  darkening) so the backdrop is not double-dimmed.
+- **Layout per the render** (render px doubled to panel px):
+  margins x176, left column w1040, calendar x1360 w2304. Clock
+  hero Newsreader Light 392 with a Source Sans Medium 88 PM
+  marker, date SemiBold 84, weather 76 in #4C4433, then a #C9BB9C
+  rule. NEXT is a real block: tracked umber (#8A5A2B) "NEXT" label
+  over the title word-wrapped to two lines plus the when-line at
+  Medium 88. Presence is the render's status form: a green dot and
+  "<Name> is home" per person home, "Daisy is home / is away"
+  (umber dot when away), her note as a quieter indented line; max
+  three lines, note dropped first. The house-mode row is gone
+  (not in the render). Voice slot stays at the column foot.
+- **Calendar.** Month Newsreader 128; weekday headers SemiBold 48
+  tracked in #6B6046 over a #C9BB9C rule; a #DDD0B2 hairline under
+  every week row; numerals Newsreader 72 in #8A7C5C, past days and
+  non-month padding days lighter (#B3A582) and padding numerals
+  now render. ALL weeks render (the mock had skipped one). Event
+  labels are the day's first event title word-wrapped to two lines
+  by a new `wrapWords` helper (breaks on spaces only; overflow
+  sheds whole words before the ellipsis), with a "+N more" tally
+  beneath. Today is the filled #24424D tile (radius 28) with
+  SemiBold paper (#F4ECDB) numeral and paper label; today with no
+  events reads "Today". Past days keep their labels, as the render
+  shows.
+- **Dash rail.** One clean line per page in the render's style:
+  "MUSE DASH" tag left, the item at Medium 72, the "1 / 2" tally
+  right-aligned fully inside the frame. Paging is now per item
+  (up to 6 pages) on the same 20 s tick. The v0.4.5 fade guards are
+  preserved verbatim in spirit and code: `dashFadeGen` generation
+  counter, tracked `dashFadeAnimator` cancelled by the swap before
+  it restores VISIBLE and fades in. Rail content sits at
+  y1992..2076 of 2160, so no line can clip at the bottom edge.
+  Palette: ink #211C15, secondary #4C4433 / #6B6046, faint
+  #8A7C5C, accent #24424D, hairlines #C9BB9C / #DDD0B2, backdrop
+  still the procedural plaster at WALL_LUMINANCE_SCALE 0.80.
+- APK: `Muse-Ambient-0.5.0.apk`, 1,735,743 bytes, versionCode 17,
+  versionName 0.5.0, SHA-256
+  `e2cfcc93b71022c2206fa7dd4f31846ed5b78332b7b2e611c0dbc30d9223c1d1`.
+  aapt2 badging shows `provides-component:'dream'`; apksigner v2
+  and v3 true. (First build out of the lane still carried 0.4.5:
+  this lane takes the version from AndroidManifest.xml, not
+  build.gradle; both are now bumped, plus build.sh's output name.)
+- **Installed 2026-11-29** via the tailnet ADB lane, `install -r`
+  over v0.4.5. On-device read-back: versionName 0.5.0 /
+  versionCode 17; `screensaver_components` still Muse Ambient;
+  `screen_off_timeout` untouched at 300000 (read back, never
+  changed). The Shield was asleep with nothing playing and no
+  dream running, and no dream engaged on its own in the following
+  minute, so **visual verification is OWED**: no dream was forced
+  and no timeout was touched, per the standing rule. First natural
+  dream gets the 25% couch-downscale check (clock, NEXT block,
+  status lines, today's filled tile, full two-line calendar
+  labels, rail line plus tally) in day and night palettes.
+
+## v0.5.1 addendum (2026-11-29) — Now Playing clipping fix
+
+- **Bug (owner photo, 2026-11-29 14:32 EST):** on the Dashboard
+  face, the Now Playing second line ("A Journey Through Cinema",
+  the artist/subtitle half of the feed's `nowPlaying`) rendered
+  with its descenders cut off at the bottom of the voice slot.
+- **Root cause:** geometry, in `DashboardView`. `playingBlock`
+  was 190 panel px tall, but the artist line sits at topMargin
+  136 with a 68 panel line height: 136 + 68 = 204 > 190, plus
+  font padding, so the FrameLayout clipped the line at the
+  block's bottom edge. The track line above it fit; only the
+  last line in the slot clipped.
+- **Fix:** `playingBlock` and `noteBlock` (same slot, same risk:
+  its attribution sat at 150 with a 40 font inside the same 190)
+  grow 190 → 236 panel px, and `voiceBar` grows 180 → 216 to
+  span the taller slot. 1700 + 236 = 1936 stays above the Dash
+  rail datum at 1948. No type sizes, margins, or palette changed;
+  the Art face is untouched.
+- APK: `Muse-Ambient-0.5.1.apk`, 1,735,743 bytes, versionCode 18,
+  versionName 0.5.1, SHA-256
+  `465f8a8787acfa7a3989ffa85225b42032bed587b67128f4f52a0a07dfdb3e43`.
+  aapt2 badging shows `provides-component:'dream'`; apksigner v2
+  and v3 true (build lane output).
+- **Installed 2026-11-29** via the tailnet ADB lane, `install -r`
+  over v0.5.0. On-device read-back: versionName 0.5.1 /
+  versionCode 18; `screensaver_components` still Muse Ambient;
+  `screen_off_timeout` untouched at 300000. At install time the
+  Shield was awake and the TV in use (no dream running), so no
+  dream was forced: **visual verification is OWED** on the first
+  natural dream with something playing — the artist line must
+  render whole at the 25% couch downscale.
+- **Visual verification PASSED 2026-11-30 23:36 EST** on a natural
+  dream (no dream forced, `screen_off_timeout` untouched): the
+  live feed's `nowPlaying` was "The Sick Land | Creep Cast -
+  CreepCast" and `dumpsys dreams` confirmed AmbientDreamService
+  as the current dream. Capture:
+  `~/workspace/shield/muse-ambient-v051-nowplaying-verify.png`
+  (3840x2160 on-device screencap), with the 25% couch downscale at
+  `~/workspace/shield/muse-ambient-v051-nowplaying-verify-25pct.png`
+  (960x540). The voice slot at the foot of the left column renders
+  both lines whole at full resolution and at the 25% downscale:
+  track line "The Sick Land | Creep Cast" and artist/subtitle
+  line "CreepCast" below it, with no clipped descenders. The
+  v0.5.1 clipping fix is verified; the verification cron
+  (muse-ambient-v051-nowplaying-verify) was removed on this pass.
+
+## v0.5.2 addendum (2026-11-30), AM/PM marker clipping fix
+
+- **Bug (owner report, 2026-11-30 23:38 EST):** Jonathan replied to
+  the v0.5.1 verification capture: "Nope, pm is cut off at the
+  time." In the 23:36 EST capture the clock read 11:35 and the PM
+  marker beside it was clipped to a thin vertical sliver, just the
+  left stem of the P, at the baseline right of the digits.
+- **Root cause:** geometry, in `DashboardView`. The clock row was
+  1040 panel px wide, but Newsreader figures are tabular (verified
+  with fontTools against the bundled Newsreader-Light-72: every
+  two-digit hour measures identically), so the digits advance
+  1008 px, plus the 24 px meridiem margin, plus the meridiem's own
+  122 px at 88 px Source Sans Medium = 1154 px needed. The meridiem
+  started at x1208 inside a row ending at x1216 and was clipped at
+  the row's right edge. One-digit hours (like the 2:32 PM in the
+  original Now Playing photo) are one digit narrower and fit,
+  which is why this only bites at 10, 11, and 12.
+- **Fix:** the clock row widens 1040 -> 1184 panel px (full left
+  column, ending exactly at the right column's x1360; total need
+  1154, meridiem frame ends at x1330), and child clipping is
+  disabled on the row and the root so the marker can never clip
+  again. No type sizes, margins, or palette changed; the Art face
+  is untouched.
+- APK: `Muse-Ambient-0.5.2.apk`, 1,735,743 bytes, versionCode 19,
+  versionName 0.5.2, SHA-256
+  `bae691c52dc095647b57a055f88b637492bd3fb0699be02e2d7a8cbfbdc09730`.
+  aapt2 badging shows `provides-component:'dream'`; apksigner v2
+  and v3 true (build lane output).
+- **Installed 2026-11-30** via the tailnet ADB lane, `install -r`
+  over v0.5.1. On-device read-back: versionName 0.5.2 /
+  versionCode 19; `screensaver_components` (secure) still
+  `com.jonathancruzate.museambient/.AmbientDreamService`,
+  screensaver enabled; `screen_off_timeout` untouched at 300000.
+  The install stopped the running dream and the Shield was awake
+  at read-back, so no dream was forced: **visual verification is
+  OWED** on the first natural dream during a two-digit hour (10,
+  11, or 12), when the AM/PM marker must render as two whole
+  letters at full resolution and at the 25% couch downscale. A
+  silent watcher cron (`muse-ambient-v052-meridiem-verify`, every
+  15 min, deadline 2026-12-07) owns that check and removes itself
+  on pass or fail.
+- **Visual verification PASSED 2026-12-02 12:50 AM EST** on a
+  natural dream (no dream forced, `screen_off_timeout` untouched):
+  the watcher found `AmbientDreamService` as the current dream
+  during the two-digit hour 12 and captured the frame. The clock
+  read "12:50 AM" and the AM marker renders as two whole letters
+  with nothing clipped, verified at full resolution (clock crop)
+  and at the 25% couch downscale (960x540). Capture:
+  `~/workspace/shield/muse-ambient-v052-meridiem-verify.png`
+  (downscale: `~/workspace/shield/muse-ambient-v052-meridiem-verify-960x540.png`;
+  full-res clock crop: `~/workspace/shield/muse-ambient-v052-clock-crop-full.png`).
+  The v0.5.2 AM/PM clipping fix is verified; the watcher cron
+  removes itself on this pass.
+
+## v0.6.0 addendum (2026-12-22): optional Shizuku boost tier
+
+Suite-wide Shizuku rollout (Jonathan approved 2026-12-22; Device
+Assistance v1.57.0 is the reference). Full design record:
+`docs/v0.6.0-shizuku-boost-2026-12-22.md`.
+
+- Capability verdict: real but narrow. The boost buys exactly
+  one setup step, one-tap "Set as system screensaver" writing
+  the secure screensaver keys the app cannot write itself
+  (WRITE_SECURE_SETTINGS), via a two-verb UserService (ping,
+  set-as-screensaver with no caller argument and a fixed
+  component constant, read-back verified). Rendering, feed, and
+  dream start/wake gain nothing from shell identity and are not
+  boosted. No generic shell passthrough, no self-grant, quiet
+  "Boost: off" line and no nag when Shizuku is absent, grant
+  REQUEST button only when installed+running+ungranted.
+- Vendored official dev.rikka.shizuku 13.1.5 (api/provider/
+  aidl/shared): AAR+POM in `app/libs-src/`, extracted jars in
+  `app/libs/` (local-only, gitignored). All eight SHA-256 hashes
+  verified identical to the Device Assistance v1.57.0 record
+  (listed in the design doc). No AndroidX added; build guard
+  fails if any AndroidX class is defined in the dex.
+- Version 0.5.3 (versionCode 20) to 0.6.0 (versionCode 21),
+  manifest + Gradle + build.sh output name bumped together.
+- APK: `Muse-Ambient-0.6.0.apk`, 1,707,071 bytes, SHA-256
+  `499c66034a29ce8dbad75469dadf6f5f258b1c6bf8d33b445ae5b19c2b60c4c4`.
+  aapt2 badging: package `com.jonathancruzate.museambient`,
+  versionCode 21, versionName 0.6.0, API_V23 permission present,
+  leanback-launchable MainActivity. Dex guards passed
+  (ShizukuBoost, BoostUserService, rikka.shizuku.Shizuku,
+  ShizukuProvider defined; no AndroidX). apksigner v2/v3 true.
+- Install/grant: PENDING at build time. Target device is the
+  Nvidia Shield TV (Shizuku lives on the Fold8, not the Shield,
+  so the grant step applies only if Shizuku is ever installed
+  on the Shield; absent Shizuku the boost is dormant by
+  design). The serialized device lane
+  (`~/workspace/.shizuku-suite-device.lock`) was held/queued by
+  other suite agents and the first queued install timed out
+  waiting for the lock; install was re-queued under the same
+  flock. No version read-back yet, so v0.6.0 is built, not yet
+  verified installed.
+- Upstream: canonical repo `jonathancruzate/muse-ambient`
+  (public, head d96f2402776087abc4cb5a0f27770ceba5d43a5c at
+  0.5.3 before this change). The snapshot push of the changed
+  source/build/docs files was attempted via the GitHub
+  connector and its write approval expired unanswered, so the
+  push was not performed and no commit exists yet. Release
+  publication is a browser-lane step for the parent.

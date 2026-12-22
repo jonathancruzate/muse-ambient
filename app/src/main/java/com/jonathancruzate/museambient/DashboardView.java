@@ -7,13 +7,14 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
@@ -32,27 +33,69 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Muse Ambient v0.3 dashboard face.
+ * Muse Ambient dashboard face.
  *
- * Design source: ~/workspace/shield/gemini-dashboard-redesign-consult.md.
- * A museum wall colophon on warm limewashed plaster: permanent left spine,
- * a 2 px hairline datum at panel y 1040, three pinned ledger slots, and
- * conditional right zones. No shadows, no scrims, no cards in the resting
- * layout. The only filled surface is the rare notification veil.
+ * Design sources: ~/workspace/shield/gemini-dashboard-redesign-consult.md
+ * (v0.3 colophon), ~/workspace/shield/gemini-calendar-consult.md (v0.4.0
+ * wall calendar), ~/workspace/shield/gemini-overhaul-consult.md (v0.4.4),
+ * and the owner-approved Render B mock (v0.5.0,
+ * ~/workspace/muse-ambient/renders/render-b-calendar.png).
+ *
+ * v0.5.0 is the Render B rebuild, ordered after the owner called the
+ * v0.4.5 face a mess (muddy brown night inversion, lopsided layout,
+ * mid-word truncated labels, dim clipped rail). The light warm paper
+ * theme is now THE theme, day and night: the parchment colour swap is
+ * gone, and at night the whole face (backdrop and ink together) dims
+ * uniformly under a single black veil, so the design never changes,
+ * only its brightness. The calendar stays up at night, dimmed with
+ * everything else.
+ *
+ * Layout (panel px; the render is a 1920x1080 mock, doubled): margins
+ * x176, left column w1040, right column x1360 w2304. Left: clock hero
+ * in Newsreader Light 392 with a Source Sans Medium PM marker, date
+ * SemiBold 84, weather 76, a #C9BB9C rule, then NEXT as a real block
+ * (tracked umber "NEXT" label over the event title word-wrapped to
+ * two lines plus its when-line), then presence lines in the render's
+ * form ("Stephany is home", green dot; Daisy likewise, with her note
+ * as a quieter extra line). The voice slot (Muse note / Now Playing)
+ * keeps the column foot. Right: the month calendar, month in
+ * Newsreader 128, full first-event labels word-wrapped to two lines
+ * with a "+N more" tally under them (no mid-word truncation), today a
+ * filled #24424D tile with paper text, non-month days dimmed, ALL
+ * weeks of the month rendered. Bottom: the Muse Dash rail as one
+ * clean line per page (tag left, item, "1 / 2" tally right-aligned
+ * inside the frame), paging every 20 s with the v0.4.5 fade guards
+ * intact (dashFadeGen generation counter, tracked dashFadeAnimator,
+ * the swap restores VISIBLE itself).
  *
  * Coordinates in this file are 2160p panel pixels unless a name says
  * otherwise. The Shield UI grid is 1920x1080 at density 320, so a panel
- * length converts to view pixels as panel * density / 4, and a panel font
- * size converts to sp as panel / 4.
+ * length converts to view pixels as panel * density / 4, and a panel
+ * font size converts to sp as panel / 4.
  */
 public class DashboardView extends FrameLayout {
-    private static final int INK = 0x2B2724;
-    private static final int ACCENT = 0x2F4F5B;
-    private static final int UMBER = 0x7A5B40;
+    private static final int INK = 0x211C15;
+    private static final int INK_SOFT = 0x2C2618;
+    private static final int SECONDARY = 0x4C4433;
+    private static final int MID = 0x5A5142;
+    private static final int HEADER = 0x6B6046;
+    private static final int FAINT = 0x8A7C5C;
+    private static final int DIM_NUM = 0xB3A582;
+    private static final int STATUS_INK = 0x3D3627;
+    private static final int ACCENT = 0x24424D;
+    private static final int NEXT_INK = 0x8A5A2B;
+    private static final int HAIRLINE = 0xC9BB9C;
+    private static final int HAIRLINE_SOFT = 0xDDD0B2;
+    private static final int TILE_PAPER = 0xF4ECDB;
+    private static final int DOT_GREEN = 0x3E7D4E;
     private static final int PAPER = 0xEFEAE2;
-    private static final int NIGHT_PARCHMENT = 0x9A9083;
+    private static final int NIGHT_PARCHMENT = 0xB5AA9C;
     private static final int NIGHT_ACCENT = 0x7D9CA8;
     private static final int NIGHT_VEIL = 0x26221E;
+    // Uniform night dim: one black veil over the whole face (backdrop
+    // included, since the backdrop lives behind this view) at this
+    // alpha. Replaces the v0.4.x parchment inversion outright.
+    private static final float NIGHT_DIM_ALPHA = 0.48f;
 
     private static Typeface newsLight72;
     private static Typeface newsRegular36;
@@ -66,38 +109,41 @@ public class DashboardView extends FrameLayout {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final View duskOverlay;
-    private final View nightOverlay;
-    private final View hairline;
+    private final View nightDim;
+    private final View datumRule;
     private final LinearLayout clockRow;
     private final TextView clockTv;
     private final TextView meridiemTv;
     private final TextView dateTv;
     private final TextView weatherTv;
-    private final LinearLayout modeRow;
-    private final ModeDot modeDot;
-    private final TextView modeTv;
 
-    private final FrameLayout homeSlot;
-    private final FrameLayout daisySlot;
-    private final FrameLayout nextSlot;
-    private final TextView homeValue;
-    private final TextView daisyValue;
-    private final TextView daisyNote;
-    private final TextView nextValue;
-    private final TextView nextTime;
+    private final LinearLayout nextBlock;
+    private final TextView nextLabel;
+    private final TextView nextTitle;
+    private final LinearLayout statusBlock;
 
     private final LinearLayout briefBlock;
+    private final TextView briefEyebrow;
     private final TextView briefTitle;
     private final List<TextView> briefLines = new ArrayList<TextView>();
 
-    private final View noteRule;
-    private final LinearLayout noteBlock;
+    private final View voiceBar;
+    private final FrameLayout noteBlock;
     private final TextView noteBody;
     private final TextView noteAttribution;
 
-    private final LinearLayout playingBlock;
+    private final FrameLayout playingBlock;
+    private final TextView playingEyebrow;
     private final TextView playingTrack;
     private final TextView playingArtist;
+
+    private final View railDatum;
+    private final LinearLayout railBlock;
+    private final TextView dashTag;
+    private final TextView dashLine;
+    private final TextView dashPageTv;
+
+    private final CalendarGrid calendarView;
 
     private final FrameLayout notificationBox;
     private final View notificationBar;
@@ -126,6 +172,24 @@ public class DashboardView extends FrameLayout {
     private boolean briefShowing;
     private String playingText;
     private long playingLastSeenAt;
+    private boolean playingShown;
+    private boolean noteWanted;
+    private boolean dashWanted;
+    // Dash rail paging: one line per page (Render B), flipping every
+    // DASH_PAGE_MS, evaluated on the 20 s dashboard tick. Opacity
+    // only; the tag and the page tally stay put.
+    private static final long DASH_PAGE_MS = 20000L;
+    private int dashPage;
+    private long dashPageSince;
+    private boolean dashFading;
+    // Bumped by populateDash so a page-swap runnable queued by an
+    // older populate cannot resurrect or re-fade the rail afterwards.
+    private int dashFadeGen;
+    // The rail's in-flight page fade-out, so populateDash can cancel
+    // it: left running, its end listener would flip the view to GONE
+    // after a re-populate already restored it.
+    private ObjectAnimator dashFadeAnimator;
+    private boolean modeNightNow;
     private int sunsetMinuteCache = -2;
     private int sunsetDayCache = -1;
 
@@ -174,171 +238,207 @@ public class DashboardView extends FrameLayout {
         duskOverlay.setAlpha(0f);
         addView(duskOverlay, full());
 
-        nightOverlay = new View(c);
-        nightOverlay.setBackgroundColor(Color.rgb(27, 24, 22));
-        nightOverlay.setAlpha(0f);
-        addView(nightOverlay, full());
-
-        // Permanent left spine, x 240, width 1365.
+        // Identity block (Render B geometry): clock hero, top y150.
         clockRow = new LinearLayout(c);
         clockRow.setOrientation(LinearLayout.HORIZONTAL);
         clockRow.setBaselineAligned(true);
-        clockTv = text(c, newsLight72, 236, ink(0.86f));
-        clockTv.setLineSpacing(0f, 220f / 236f);
-        clockTv.setLetterSpacing(-0.025f);
+        clockTv = text(c, newsLight72, 392, ink(0.96f));
+        clockTv.setLineSpacing(0f, 372f / 392f);
+        clockTv.setLetterSpacing(-0.02f);
         clockTv.setSingleLine(true);
         clockRow.addView(clockTv, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        meridiemTv = text(c, sansRegular, 52, ink(0.72f));
-        meridiemTv.setLetterSpacing(0.10f);
+        meridiemTv = text(c, sansMedium, 88, col(MID, 1f));
+        meridiemTv.setLetterSpacing(0.04f);
         meridiemTv.setSingleLine(true);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        mp.leftMargin = P(18);
+        mp.leftMargin = P(24);
         mp.gravity = Gravity.BOTTOM;
         clockRow.addView(meridiemTv, mp);
-        addView(clockRow, at(240, 220, 1365, 220));
+        // v0.5.2 fix (owner photo, 2026-11-30): the AM/PM marker was clipped
+        // to a sliver. Newsreader figures are tabular, so every two-digit
+        // hour measures the same: digits advance 1008 + margin 24 + meridiem
+        // 122 = 1154 panel px, but the row was only 1040 wide, so the
+        // meridiem fell outside the row's bounds and was clipped at its
+        // right edge (only the P stem showed at 11:35 PM). The row now runs
+        // the full left-column width to the right column at x1360 (1184),
+        // and child clipping is off so the marker can never clip again.
+        clockRow.setClipChildren(false);
+        setClipChildren(false);
+        addView(clockRow, at(176, 150, 1184, 380));
 
-        dateTv = text(c, sansRegular, 58, ink(0.92f));
-        dateTv.setLetterSpacing(0.005f);
+        dateTv = text(c, sansSemiBold, 84, ink(0.96f));
         dateTv.setSingleLine(true);
         dateTv.setEllipsize(TextUtils.TruncateAt.END);
-        addView(dateTv, at(240, 470, 1365, 72));
+        addView(dateTv, at(176, 566, 1040, 104));
 
-        weatherTv = text(c, sansRegular, 58, ink(0.92f));
-        weatherTv.setLetterSpacing(0.005f);
+        weatherTv = text(c, sansRegular, 76, col(SECONDARY, 1f));
         weatherTv.setSingleLine(true);
         weatherTv.setEllipsize(TextUtils.TruncateAt.END);
-        addView(weatherTv, at(240, 542, 1365, 72));
+        addView(weatherTv, at(176, 682, 1040, 92));
 
-        modeRow = new LinearLayout(c);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        modeRow.setGravity(Gravity.CENTER_VERTICAL);
-        modeDot = new ModeDot(c);
-        modeRow.addView(modeDot, new LinearLayout.LayoutParams(P(10), P(10)));
-        modeTv = text(c, sansMedium, 44, ink(0.92f));
-        modeTv.setLetterSpacing(0.16f);
-        modeTv.setSingleLine(true);
-        LinearLayout.LayoutParams modeTextParams = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        modeTextParams.leftMargin = P(18);
-        modeRow.addView(modeTv, modeTextParams);
-        addView(modeRow, at(240, 650, 1365, 56));
+        // The rule under the identity block (render: #C9BB9C, 2 px at
+        // 1080p, so 4 panel px, full column width).
+        datumRule = new View(c);
+        datumRule.setBackgroundColor(col(HAIRLINE, 1f));
+        addView(datumRule, at(176, 846, 1040, 4));
 
-        hairline = new View(c);
-        hairline.setBackgroundColor(ink(0.16f));
-        addView(hairline, at(240, 1040, 1365, 2));
-
-        // Three pinned ledger slots. Their origins never move.
-        homeSlot = slot(1100, 180);
-        homeValue = slotValue(homeSlot, 58);
-        daisySlot = slot(1280, 268);
-        daisyValue = slotValue(daisySlot, 58);
-        daisyNote = new TextView(c);
-        configure(daisyNote, sansRegular, 52, ink(0.72f), 66);
-        daisyNote.setLetterSpacing(0.005f);
-        daisyNote.setMaxLines(2);
-        daisyNote.setEllipsize(TextUtils.TruncateAt.END);
-        FrameLayout.LayoutParams dn = new FrameLayout.LayoutParams(P(1365), LayoutParams.WRAP_CONTENT);
-        dn.leftMargin = 0;
-        dn.topMargin = P(130);
-        daisySlot.addView(daisyNote, dn);
-
-        nextSlot = slot(1600, 272);
-        // Title and time flow inside the pinned NEXT slot: the slot origin
-        // never moves, but a one-line title does not leave the time stranded
-        // at the two-line position.
-        LinearLayout nextBlock = new LinearLayout(c);
+        // NEXT as a real block: tracked umber label, then the event
+        // as title line(s) plus its when-line, Source Sans Medium 88.
+        nextBlock = new LinearLayout(c);
         nextBlock.setOrientation(LinearLayout.VERTICAL);
-        nextValue = new TextView(c);
-        configure(nextValue, sansRegular, 58, ink(0.92f), 72);
-        nextValue.setMaxLines(2);
-        nextValue.setEllipsize(TextUtils.TruncateAt.END);
-        nextBlock.addView(nextValue, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        nextTime = new TextView(c);
-        configure(nextTime, sansRegular, 52, ink(0.72f), 66);
-        nextTime.setLetterSpacing(0.005f);
-        nextTime.setSingleLine(true);
-        nextTime.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams nt = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        nt.topMargin = P(6);
-        nextBlock.addView(nextTime, nt);
-        FrameLayout.LayoutParams nb = new FrameLayout.LayoutParams(P(1365), LayoutParams.WRAP_CONTENT);
-        nb.topMargin = P(58);
-        nextSlot.addView(nextBlock, nb);
+        nextLabel = text(c, sansSemiBold, 52, col(NEXT_INK, 1f));
+        nextLabel.setText("NEXT");
+        nextLabel.setLetterSpacing(0.15f);
+        nextLabel.setLineSpacing(0f, 64f / 52f);
+        nextBlock.addView(nextLabel, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        nextTitle = text(c, sansMedium, 88, ink(0.96f));
+        nextTitle.setLineSpacing(0f, 101f / 88f);
+        nextTitle.setMaxLines(3);
+        nextTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams ntp2 = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        ntp2.topMargin = P(16);
+        nextBlock.addView(nextTitle, ntp2);
+        nextBlock.setVisibility(GONE);
+        addView(nextBlock, at(176, 894, 1040, 390));
 
-        // Daily Brief rotation moment, replacing ledger and note below datum.
+        // Presence lines, rebuilt by populateLedger: a dot and a line
+        // of text each ("Stephany is home"), the render's status form.
+        statusBlock = new LinearLayout(c);
+        statusBlock.setOrientation(LinearLayout.VERTICAL);
+        statusBlock.setVisibility(GONE);
+        addView(statusBlock, at(176, 1337, 1040, 320));
+
+        // Wall calendar (Render B geometry), right column: block
+        // x1360 y144 w2304. Drawn by CalendarGrid.
+        calendarView = new CalendarGrid(c);
+        addView(calendarView, at(1360, 144, 2304, 1700));
+
+        // Daily Brief broadside: replaces the ledger, status, voice
+        // slot, calendar and rail under the pinned identity block.
         briefBlock = new LinearLayout(c);
         briefBlock.setOrientation(LinearLayout.VERTICAL);
-        TextView briefEyebrow = text(c, sansMedium, 44, ink(0.72f));
+        briefEyebrow = text(c, sansSemiBold, 48, accent(0.90f));
         briefEyebrow.setText("DAILY BRIEF");
         briefEyebrow.setLetterSpacing(0.16f);
+        briefEyebrow.setLineSpacing(0f, 56f / 48f);
         briefBlock.addView(briefEyebrow, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        briefTitle = text(c, newsRegular36, 76, ink(0.92f));
-        briefTitle.setLineSpacing(0f, 92f / 76f);
-        briefTitle.setLetterSpacing(-0.015f);
-        briefTitle.setSingleLine(true);
+        briefTitle = text(c, newsRegular36, 92, ink(0.96f));
+        briefTitle.setLineSpacing(0f, 106f / 92f);
+        briefTitle.setLetterSpacing(-0.01f);
+        briefTitle.setMaxLines(2);
         briefTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams bt = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        bt.topMargin = P(18);
+        bt.topMargin = P(24);
         briefBlock.addView(briefTitle, bt);
         for (int i = 0; i < 4; i++) {
-            TextView line = text(c, sansRegular, 56, ink(0.92f));
-            line.setLineSpacing(0f, 78f / 56f);
+            TextView line = text(c, sansRegular, 68, ink(0.88f));
+            line.setLineSpacing(0f, 94f / 68f);
             line.setMaxLines(2);
             line.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            lp.topMargin = P(24);
+            lp.topMargin = P(i == 0 ? 36 : 12);
             briefBlock.addView(line, lp);
             briefLines.add(line);
         }
         briefBlock.setVisibility(GONE);
         briefBlock.setAlpha(0f);
-        addView(briefBlock, at(240, 1100, 1780, 780));
+        addView(briefBlock, at(176, 850, 2400, 700));
 
-        // Muse note as editorial marginalia, with a 3 px accent rule.
-        noteRule = new View(c);
-        noteRule.setBackgroundColor(accent(0.55f));
-        noteRule.setVisibility(GONE);
-        addView(noteRule, at(1922, 1100, 3, 356));
-        noteBlock = new LinearLayout(c);
-        noteBlock.setOrientation(LinearLayout.VERTICAL);
+        // Voice slot at the foot of the left column: one accent bar
+        // serves the Muse note (idle) and Now Playing (playing); the
+        // Dash rail is never interrupted by either.
+        voiceBar = new View(c);
+        voiceBar.setBackgroundColor(accent(0.90f));
+        voiceBar.setVisibility(GONE);
+        addView(voiceBar, at(176, 1708, 4, 216));
+
+        noteBlock = new FrameLayout(c);
         noteBody = text(c, newsItalic28, 64, ink(0.92f));
-        noteBody.setLineSpacing(0f, 90f / 64f);
-        noteBody.setMaxLines(3);
+        noteBody.setLineSpacing(0f, 76f / 64f);
+        noteBody.setMaxLines(2);
         noteBody.setEllipsize(TextUtils.TruncateAt.END);
-        noteBlock.addView(noteBody, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        noteAttribution = text(c, sansMedium, 44, accent(0.85f));
+        noteBlock.addView(noteBody, new FrameLayout.LayoutParams(P(1008), LayoutParams.WRAP_CONTENT));
+        noteAttribution = text(c, sansSemiBold, 40, accent(0.88f));
         noteAttribution.setText("MUSE");
         noteAttribution.setLetterSpacing(0.16f);
-        LinearLayout.LayoutParams na = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        na.topMargin = P(24);
+        FrameLayout.LayoutParams na = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        na.topMargin = P(150);
         noteBlock.addView(noteAttribution, na);
         noteBlock.setVisibility(GONE);
         noteBlock.setAlpha(0f);
-        addView(noteBlock, at(1950, 1100, 1365, 356));
+        addView(noteBlock, at(208, 1700, 1008, 236));
 
-        // Now playing, bottom right, text remains left aligned to its grid line.
-        playingBlock = new LinearLayout(c);
-        playingBlock.setOrientation(LinearLayout.VERTICAL);
-        TextView playingEyebrow = text(c, sansMedium, 44, ink(0.72f));
+        playingBlock = new FrameLayout(c);
+        playingEyebrow = text(c, sansSemiBold, 44, accent(0.90f));
         playingEyebrow.setText("NOW PLAYING");
-        playingEyebrow.setLetterSpacing(0.16f);
-        playingBlock.addView(playingEyebrow, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        playingTrack = text(c, newsRegular28, 60, ink(0.92f));
-        playingTrack.setLetterSpacing(-0.005f);
+        playingEyebrow.setLetterSpacing(0.14f);
+        playingBlock.addView(playingEyebrow, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        playingTrack = text(c, newsRegular36, 68, ink(0.96f));
+        playingTrack.setLineSpacing(0f, 76f / 68f);
         playingTrack.setSingleLine(true);
         playingTrack.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams pt = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        pt.topMargin = P(8);
+        FrameLayout.LayoutParams pt = new FrameLayout.LayoutParams(P(1008), LayoutParams.WRAP_CONTENT);
+        pt.topMargin = P(56);
         playingBlock.addView(playingTrack, pt);
-        playingArtist = text(c, sansRegular, 52, ink(0.72f));
-        playingArtist.setLetterSpacing(0.005f);
+        playingArtist = text(c, sansRegular, 60, ink(0.82f));
+        playingArtist.setLineSpacing(0f, 68f / 60f);
         playingArtist.setSingleLine(true);
         playingArtist.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        pa.topMargin = P(4);
+        FrameLayout.LayoutParams pa = new FrameLayout.LayoutParams(P(1008), LayoutParams.WRAP_CONTENT);
+        pa.topMargin = P(136);
         playingBlock.addView(playingArtist, pa);
         playingBlock.setVisibility(GONE);
         playingBlock.setAlpha(0f);
-        addView(playingBlock, at(2235, 1740, 1365, 220));
+        // Height 236, not 190: the artist line sits at topMargin 136
+        // with a 68 line height (204 total, plus font padding), so a
+        // 190-tall block clipped its descenders against the block's
+        // bottom edge (owner photo, 2026-11-29: "A Journey Through
+        // Cinema" cut off). 1700 + 236 = 1936 stays above the rail
+        // datum at 1948.
+        addView(playingBlock, at(208, 1700, 1008, 236));
+
+        // The Muse Dash rail (Render B): a full-width hairline, then
+        // ONE clean line: accent tag, the item, and the page tally
+        // right-aligned inside the frame. Sized so nothing can clip
+        // at the bottom edge (content 1992..2076 of 2160).
+        railDatum = new View(c);
+        railDatum.setBackgroundColor(col(HAIRLINE, 1f));
+        railDatum.setVisibility(GONE);
+        addView(railDatum, at(176, 1948, 3488, 4));
+
+        railBlock = new LinearLayout(c);
+        railBlock.setOrientation(LinearLayout.HORIZONTAL);
+        railBlock.setBaselineAligned(true);
+        dashTag = text(c, sansSemiBold, 52, accent(1f));
+        dashTag.setText("MUSE DASH");
+        dashTag.setLetterSpacing(0.115f);
+        dashTag.setSingleLine(true);
+        railBlock.addView(dashTag, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        dashLine = text(c, sansMedium, 72, col(INK_SOFT, 1f));
+        dashLine.setLineSpacing(0f, 84f / 72f);
+        dashLine.setSingleLine(true);
+        dashLine.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(P(2350), LayoutParams.WRAP_CONTENT);
+        dlp.leftMargin = P(56);
+        railBlock.addView(dashLine, dlp);
+        railBlock.setVisibility(GONE);
+        addView(railBlock, at(176, 1992, 2900, 84));
+
+        dashPageTv = text(c, sansRegular, 56, col(FAINT, 1f));
+        dashPageTv.setLineSpacing(0f, 68f / 56f);
+        dashPageTv.setSingleLine(true);
+        dashPageTv.setGravity(Gravity.RIGHT);
+        dashPageTv.setVisibility(GONE);
+        addView(dashPageTv, at(3224, 2000, 440, 68));
+
+        // The uniform night dim: a single black veil above every
+        // dashboard element (and above the plaster backdrop behind
+        // this view), below only the notification box. At night the
+        // whole face scales down in brightness; nothing recolours.
+        nightDim = new View(c);
+        nightDim.setBackgroundColor(Color.BLACK);
+        nightDim.setAlpha(0f);
+        addView(nightDim, full());
 
         // Rare notification: warm paper veil and one slate teal bar.
         notificationBox = new FrameLayout(c);
@@ -381,32 +481,8 @@ public class DashboardView extends FrameLayout {
         notificationBox.addView(notificationText, textParams);
         FrameLayout.LayoutParams boxParams = new FrameLayout.LayoutParams(P(920), LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT);
         boxParams.topMargin = P(220);
-        boxParams.rightMargin = P(240);
+        boxParams.rightMargin = P(176);
         addView(notificationBox, boxParams);
-    }
-
-    private FrameLayout slot(int yPanel, int heightPanel) {
-        FrameLayout slot = new FrameLayout(getContext());
-        TextView label = new TextView(getContext());
-        String labelText = yPanel == 1100 ? "HOME" : yPanel == 1280 ? "DAISY" : "NEXT";
-        configure(label, sansMedium, 44, ink(0.72f), 52);
-        label.setText(labelText);
-        label.setLetterSpacing(0.16f);
-        slot.addView(label, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-        addView(slot, at(240, yPanel, 1365, heightPanel));
-        return slot;
-    }
-
-    private TextView slotValue(FrameLayout slot, int sizePanel) {
-        TextView value = new TextView(getContext());
-        configure(value, sansRegular, sizePanel, ink(0.92f), 72);
-        value.setLetterSpacing(0f);
-        value.setSingleLine(true);
-        value.setEllipsize(TextUtils.TruncateAt.END);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(P(1365), LayoutParams.WRAP_CONTENT);
-        lp.topMargin = P(58);
-        slot.addView(value, lp);
-        return value;
     }
 
     private TextView text(Context c, Typeface typeface, int sizePanel, int color) {
@@ -439,16 +515,28 @@ public class DashboardView extends FrameLayout {
         return lp;
     }
 
+    private static int col(int base, float opacity) {
+        return Color.argb(Math.round(opacity * 255f), Color.red(base), Color.green(base), Color.blue(base));
+    }
+
     private static int ink(float opacity) {
-        return Color.argb(Math.round(opacity * 255f), Color.red(INK), Color.green(INK), Color.blue(INK));
+        return col(INK, opacity);
     }
 
     private static int accent(float opacity) {
-        return Color.argb(Math.round(opacity * 255f), Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT));
+        return col(ACCENT, opacity);
     }
 
     private static int parchment(float opacity) {
-        return Color.argb(Math.round(opacity * 255f), Color.red(NIGHT_PARCHMENT), Color.green(NIGHT_PARCHMENT), Color.blue(NIGHT_PARCHMENT));
+        return col(NIGHT_PARCHMENT, opacity);
+    }
+
+    private static int nightAccent(float opacity) {
+        return col(NIGHT_ACCENT, opacity);
+    }
+
+    private static int tilePaper(float opacity) {
+        return col(TILE_PAPER, opacity);
     }
 
     public void onShow(MuseFeed newFeed, String newWeather, boolean isLiveFeed,
@@ -460,6 +548,9 @@ public class DashboardView extends FrameLayout {
         briefShowing = false;
         briefStartedAt = 0L;
         briefYieldUntil = 0L;
+        dashPage = 0;
+        dashPageSince = now;
+        dashFading = false;
         firstRender = true;
         nightInitialized = false;
         setFeed(newFeed, newWeather, isLiveFeed, showMessages, showClock, showWeather);
@@ -522,6 +613,7 @@ public class DashboardView extends FrameLayout {
         updateTimeAndEnvironment();
         refreshBriefRotation();
         renderPlaying(false);
+        refreshDashPage();
     }
 
     private String feedSignature() {
@@ -531,7 +623,15 @@ public class DashboardView extends FrameLayout {
                 .append(nz(feed.daisyStatus)).append('|').append(nz(feed.daisyNote)).append('|')
                 .append(nz(feed.nextEventTitle)).append('|').append(nz(feed.nextEventTime)).append('|')
                 .append(nz(feed.nowPlaying)).append('|').append(nz(feed.messageText)).append('|')
-                .append(nz(feed.briefTitle)).append('|').append(join(feed.briefLines));
+                .append(nz(feed.briefTitle)).append('|').append(join(feed.briefLines)).append('|')
+                .append(nz(feed.calendarMonth)).append('|').append(nz(feed.calendarCompiledAt)).append('|')
+                .append(nz(feed.dashCompiledAt)).append('|').append(join(feed.dashLines)).append('|');
+        if (feed.calendarTotals != null) {
+            java.util.TreeMap<Integer, Integer> sorted = new java.util.TreeMap<Integer, Integer>(feed.calendarTotals);
+            for (java.util.Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+                s.append(e.getKey()).append(':').append(e.getValue()).append(',');
+            }
+        }
         return s.toString();
     }
 
@@ -544,7 +644,8 @@ public class DashboardView extends FrameLayout {
     }
 
     private void fadeDynamicOutAndPopulate() {
-        final View[] views = new View[]{homeSlot, daisySlot, nextSlot, noteBlock, noteRule, playingBlock};
+        final View[] views = new View[]{nextBlock, statusBlock, voiceBar, noteBlock,
+                playingBlock, railDatum, railBlock, dashPageTv, calendarView};
         for (View v : views) {
             if (v.getVisibility() == VISIBLE) {
                 ObjectAnimator a = ObjectAnimator.ofFloat(v, "alpha", v.getAlpha(), 0f);
@@ -556,7 +657,8 @@ public class DashboardView extends FrameLayout {
             public void run() {
                 if (!active) return;
                 populateDynamic();
-                View[] after = new View[]{homeSlot, daisySlot, nextSlot, noteBlock, noteRule, playingBlock};
+                View[] after = new View[]{nextBlock, statusBlock, voiceBar, noteBlock,
+                        playingBlock, railDatum, railBlock, dashPageTv, calendarView};
                 for (View v : after) {
                     if (v.getVisibility() == VISIBLE && !briefShowing) {
                         ObjectAnimator a = ObjectAnimator.ofFloat(v, "alpha", 0f, 1f);
@@ -571,51 +673,139 @@ public class DashboardView extends FrameLayout {
     private void populateDynamic() {
         populateLedger();
         populateNote();
+        populateDash();
         populateBrief();
         renderPlaying(true);
         applyPalette();
     }
 
+    /** The left column under the rule: the NEXT block and the
+     *  presence lines. Same content day and night in v0.5.0 (night
+     *  only dims), so the wall never empties after dark. */
     private void populateLedger() {
         boolean stale = feedStale();
-        if (feed == null) {
-            homeSlot.setVisibility(GONE);
-            daisySlot.setVisibility(GONE);
-            nextSlot.setVisibility(GONE);
-            hairline.setVisibility(GONE);
-            return;
+        boolean showNext = false;
+        ArrayList<StatusLine> lines = new ArrayList<StatusLine>();
+        if (feed != null && !briefShowing) {
+            if (!stale && feed.nextEventTitle != null && !feed.nextEventTitle.trim().isEmpty()) {
+                buildNextText();
+                showNext = true;
+            }
+            lines = buildStatusLines();
         }
-        boolean any = false;
-        if (!night && feed.whoHome != null && !feed.whoHome.isEmpty()) {
-            homeValue.setText(join(feed.whoHome));
-            homeSlot.setVisibility(VISIBLE);
-            any = true;
-        } else {
-            homeSlot.setVisibility(GONE);
+        nextBlock.setVisibility(showNext ? VISIBLE : GONE);
+        statusBlock.removeAllViews();
+        for (StatusLine line : lines) {
+            statusBlock.addView(makeStatusRow(line));
         }
+        statusBlock.setVisibility(!lines.isEmpty() ? VISIBLE : GONE);
+    }
 
-        boolean daisyPresent = feed.daisyStatus != null || feed.daisyNote != null;
-        boolean daisyAtNight = !daisyPresent || isDaisyAway();
-        if (daisyPresent && (!night || daisyAtNight)) {
-            daisyValue.setText(nz(feed.daisyStatus));
-            daisyNote.setText(nz(feed.daisyNote));
-            daisyNote.setVisibility(feed.daisyNote == null || feed.daisyNote.trim().isEmpty() ? GONE : VISIBLE);
-            daisySlot.setVisibility(VISIBLE);
-            any = true;
-        } else {
-            daisySlot.setVisibility(GONE);
-        }
+    /** NEXT (Render B): the title word-wrapped to at most two lines
+     *  at the full column width, then the when on its own line. No
+     *  mid-word truncation: the wrap breaks on spaces and only the
+     *  final overflow line sheds whole words before the ellipsis. */
+    private void buildNextText() {
+        String title = feed.nextEventTitle.trim();
+        String time = feed.nextEventTime == null ? "" : feed.nextEventTime.trim();
+        String wrapped = wrapWords(title, nextTitle.getPaint(), P(1040), 2);
+        nextTitle.setText(time.isEmpty() ? wrapped : wrapped + "\n" + time);
+    }
 
-        if (!night && !stale && feed.nextEventTitle != null && !feed.nextEventTitle.trim().isEmpty()) {
-            nextValue.setText(feed.nextEventTitle.trim());
-            nextTime.setText(nz(feed.nextEventTime));
-            nextTime.setVisibility(feed.nextEventTime == null || feed.nextEventTime.trim().isEmpty() ? GONE : VISIBLE);
-            nextSlot.setVisibility(VISIBLE);
-            any = true;
-        } else {
-            nextSlot.setVisibility(GONE);
+    /** Greedy word wrap against a paint: returns the text with \n
+     *  breaks, at most maxLines lines. Overflow sheds whole trailing
+     *  words and ends the last line with an ellipsis; a single word
+     *  longer than the line is the only case cut mid-word. */
+    private static String wrapWords(String text, Paint paint, int widthPx, int maxLines) {
+        String[] words = text.trim().split("\\s+");
+        ArrayList<String> lines = new ArrayList<String>();
+        String cur = "";
+        int wi = 0;
+        while (wi < words.length) {
+            String trial = cur.isEmpty() ? words[wi] : cur + " " + words[wi];
+            if (paint.measureText(trial) <= widthPx || cur.isEmpty()) {
+                cur = trial;
+                wi++;
+            } else {
+                lines.add(cur);
+                cur = "";
+                if (lines.size() == maxLines) break;
+            }
         }
-        hairline.setVisibility(any || briefShowing ? VISIBLE : GONE);
+        boolean overflow = wi < words.length;
+        if (!overflow && !cur.isEmpty()) lines.add(cur);
+        if (lines.isEmpty()) lines.add(cur);
+        if (overflow) {
+            String last = lines.get(lines.size() - 1);
+            while (last.contains(" ") && paint.measureText(last + "\u2026") > widthPx) {
+                last = last.substring(0, last.lastIndexOf(' ')).trim();
+            }
+            while (last.length() > 1 && paint.measureText(last + "\u2026") > widthPx) {
+                last = last.substring(0, last.length() - 1);
+            }
+            lines.set(lines.size() - 1, last + "\u2026");
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) out.append('\n');
+            out.append(lines.get(i));
+        }
+        return out.toString();
+    }
+
+    /** Presence in the render's form: "<Name> is home" per person
+     *  home, then Daisy's line, then her note as a quieter line when
+     *  there is room. At most three lines: names cap at two when
+     *  Daisy has a line, and the note is the first thing dropped. */
+    private ArrayList<StatusLine> buildStatusLines() {
+        ArrayList<StatusLine> lines = new ArrayList<StatusLine>();
+        ArrayList<StatusLine> names = new ArrayList<StatusLine>();
+        if (feed.whoHome != null) {
+            for (String raw : feed.whoHome) {
+                String name = raw == null ? "" : raw.trim();
+                if (!name.isEmpty()) names.add(new StatusLine(DOT_GREEN, name + " is home", false));
+            }
+        }
+        StatusLine daisyLine = null;
+        StatusLine daisyNote = null;
+        boolean daisyPresent = (feed.daisyStatus != null && !feed.daisyStatus.trim().isEmpty())
+                || (feed.daisyNote != null && !feed.daisyNote.trim().isEmpty());
+        if (daisyPresent) {
+            boolean away = isDaisyAway();
+            String status = nz(feed.daisyStatus).trim();
+            String text = null;
+            if (away) text = "Daisy is away";
+            else if ("Home".equalsIgnoreCase(status)) text = "Daisy is home";
+            else if (!status.isEmpty()) text = "Daisy \u00B7 " + status;
+            if (text != null) daisyLine = new StatusLine(away ? NEXT_INK : DOT_GREEN, text, false);
+            String note = nz(feed.daisyNote).trim();
+            if (!note.isEmpty()) daisyNote = new StatusLine(0, note, true);
+        }
+        int nameCap = daisyLine != null ? 2 : 3;
+        for (int i = 0; i < names.size() && i < nameCap; i++) lines.add(names.get(i));
+        if (daisyLine != null) lines.add(daisyLine);
+        if (daisyNote != null && lines.size() < 3) lines.add(daisyNote);
+        return lines;
+    }
+
+    private View makeStatusRow(StatusLine line) {
+        Context c = getContext();
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if (!line.note) {
+            Dot dot = new Dot(c, line.dotColor);
+            row.addView(dot, new LinearLayout.LayoutParams(P(28), P(28)));
+        }
+        TextView t = text(c, line.note ? sansRegular : sansMedium, line.note ? 60 : 68,
+                line.note ? col(HEADER, 1f) : col(STATUS_INK, 1f));
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setText(line.text);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+        tp.leftMargin = P(line.note ? 52 : 24);
+        row.addView(t, tp);
+        return row;
     }
 
     private boolean isDaisyAway() {
@@ -626,24 +816,142 @@ public class DashboardView extends FrameLayout {
     }
 
     private void populateNote() {
-        boolean show = !night && messagesEnabled && feed != null && feed.messageActive();
-        if (!show) {
-            noteBlock.setVisibility(GONE);
-            noteRule.setVisibility(GONE);
+        noteWanted = messagesEnabled && feed != null && feed.messageActive();
+        if (noteWanted) noteBody.setText(feed.messageText.trim());
+        refreshVoice(false);
+    }
+
+    /** Voice slot arbitration: Now Playing preempts the Muse note
+     *  outright (renderPlaying owns that timing, including the 20 s
+     *  grace); otherwise the note holds the slot when one is live.
+     *  The Dash rail is not part of this arbitration. */
+    private void refreshVoice(boolean animate) {
+        if (briefShowing) return;
+        boolean noteShow = noteWanted && !playingShown;
+        if (animate) {
+            if (noteShow && noteBlock.getVisibility() != VISIBLE) {
+                noteBlock.setVisibility(VISIBLE);
+                noteBlock.setAlpha(0f);
+            }
+            fadeView(noteBlock, noteShow, 600);
+        } else {
+            noteBlock.setVisibility(noteShow ? VISIBLE : GONE);
+            noteBlock.setAlpha(noteShow ? 1f : 0f);
+        }
+        refreshVoiceBar();
+    }
+
+    private void refreshVoiceBar() {
+        if (briefShowing) return;
+        voiceBar.setVisibility(playingShown || noteBlock.getVisibility() == VISIBLE
+                ? VISIBLE : GONE);
+    }
+
+    /** The Muse Dash rail (Render B): ONE line per page in the
+     *  render's style, tag left, tally right, paging through the
+     *  feed's lines one at a time. Wanted at night too (it dims with
+     *  the whole face now). With no items the whole rail, datum
+     *  included, dissolves to bare plaster. */
+    private void populateDash() {
+        dashWanted = feed != null && feed.hasDash();
+        dashPage = 0;
+        dashPageSince = System.currentTimeMillis();
+        dashFading = false;
+        // Invalidate any page-swap runnable still queued from the
+        // previous populate, and pin alpha back to full: a fade-out
+        // interrupted by this re-populate could otherwise leave the
+        // line at alpha 0 (or GONE via the fade listener) with the
+        // new page's text never drawn.
+        dashFadeGen++;
+        if (dashFadeAnimator != null) {
+            dashFadeAnimator.cancel();
+            dashFadeAnimator = null;
+        }
+        dashLine.setAlpha(1f);
+        if (!dashWanted) {
+            if (!briefShowing) {
+                railDatum.setVisibility(GONE);
+                railBlock.setVisibility(GONE);
+                dashPageTv.setVisibility(GONE);
+            }
             return;
         }
-        String noteText = feed.messageText.trim();
-        noteBody.setText(noteText);
-        // The accent rule spans the note itself, not the whole zone budget:
-        // body lines at 90 px plus the attribution row.
-        int estimatedLines = Math.max(1, Math.min(3, (int) Math.ceil(noteText.length() / 52.0)));
-        LayoutParams ruleParams = (LayoutParams) noteRule.getLayoutParams();
-        ruleParams.height = P(estimatedLines == 1 ? 196 : estimatedLines == 2 ? 286 : 376);
-        noteRule.setLayoutParams(ruleParams);
-        noteBlock.setVisibility(VISIBLE);
-        noteRule.setVisibility(VISIBLE);
-        noteBlock.setAlpha(1f);
-        noteRule.setAlpha(1f);
+        showDashPage(0);
+        if (!briefShowing) {
+            railDatum.setVisibility(VISIBLE);
+            railBlock.setVisibility(VISIBLE);
+            dashPageTv.setVisibility(dashPageCount() > 1 ? VISIBLE : GONE);
+        }
+    }
+
+    private int dashPageCount() {
+        if (!dashWanted || feed == null) return 0;
+        return feed.dashLines.size();
+    }
+
+    private void showDashPage(int page) {
+        int n = feed.dashLines.size();
+        if (page >= 0 && page < n) {
+            dashLine.setText(feed.dashLines.get(page));
+        }
+        int pages = dashPageCount();
+        dashPageTv.setText(pages > 1 ? (page + 1) + " / " + pages : "");
+    }
+
+    /** Rail paging, evaluated on the 20 s dashboard tick: a 300 ms
+     *  fade out, swap the line, 300 ms back in. Opacity only; the
+     *  tag and tally stay put (the tally text swaps with the page). */
+    private void refreshDashPage() {
+        if (!dashWanted || briefShowing || dashFading
+                || railBlock.getVisibility() != VISIBLE) return;
+        int pages = dashPageCount();
+        if (pages < 2) return;
+        long now = System.currentTimeMillis();
+        if (now - dashPageSince < DASH_PAGE_MS) return;
+        dashPageSince = now;
+        dashPage = (dashPage + 1) % pages;
+        dashFading = true;
+        final int target = dashPage;
+        final int gen = dashFadeGen;
+        // Same animation fadeView(v, false, 300) runs, but tracked in
+        // dashFadeAnimator so populateDash can cancel it mid-flight.
+        if (dashFadeAnimator != null) dashFadeAnimator.cancel();
+        dashFadeAnimator = ObjectAnimator.ofFloat(dashLine, "alpha", dashLine.getAlpha(), 0f);
+        dashFadeAnimator.setDuration(300);
+        dashFadeAnimator.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+        dashFadeAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (dashLine.getAlpha() == 0f) dashLine.setVisibility(GONE);
+            }
+        });
+        dashFadeAnimator.start();
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                if (!active || briefShowing || gen != dashFadeGen) { dashFading = false; return; }
+                // Cancel the fade-out before restoring visibility: on
+                // a busy dream UI thread its final frame (and the
+                // GONE-setting end listener) can land after this swap
+                // runs, re-hiding the line behind the fade-in. After
+                // cancel() returns, no stale listener can fire.
+                if (dashFadeAnimator != null) {
+                    dashFadeAnimator.cancel();
+                    dashFadeAnimator = null;
+                }
+                showDashPage(target);
+                // fadeView's fade-out listener flips the view to GONE
+                // when alpha reaches 0 (~300 ms, just before this swap
+                // runs), and a plain fade-in only animates alpha:
+                // without restoring VISIBLE here the fade-in plays on
+                // a GONE view and the line never draws again (the
+                // v0.4.4 bug, fixed in v0.4.5 and preserved here).
+                // Every fade-in call site restores VISIBLE itself.
+                dashLine.setVisibility(VISIBLE);
+                fadeView(dashLine, true, 300);
+                handler.postDelayed(new Runnable() {
+                    public void run() { dashFading = false; }
+                }, 320L);
+            }
+        }, 320L);
     }
 
     private void populateBrief() {
@@ -667,15 +975,33 @@ public class DashboardView extends FrameLayout {
             playingText = raw.trim();
             playingLastSeenAt = now;
         }
-        boolean show = playingText != null && (present || now - playingLastSeenAt < 15000L);
+        boolean wasShown = playingShown;
+        // 20 s idle grace before the voice slot hands back to the Muse
+        // note. The brief broadside owns the whole face while it shows,
+        // voice slot and rail included.
+        boolean show = playingText != null && !briefShowing
+                && (present || now - playingLastSeenAt < 20000L);
+        playingShown = show;
         if (!show) {
             if (playingBlock.getVisibility() == VISIBLE && !immediate) fadeView(playingBlock, false, 1200);
             else {
                 playingBlock.setVisibility(GONE);
                 playingBlock.setAlpha(0f);
             }
-            if (now - playingLastSeenAt >= 15000L) playingText = null;
+            if (now - playingLastSeenAt >= 20000L) playingText = null;
+            if (wasShown && !briefShowing) {
+                // Playback ended: the Muse note returns to the voice
+                // slot if one is live. The rail never left.
+                refreshVoice(true);
+            } else {
+                refreshVoiceBar();
+            }
             return;
+        }
+        if (!wasShown) {
+            // Playback started: the note yields the voice slot.
+            fadeView(noteBlock, false, 600);
+            voiceBar.setVisibility(VISIBLE);
         }
         String track = playingText;
         String artist = "";
@@ -692,11 +1018,11 @@ public class DashboardView extends FrameLayout {
         playingTrack.setText(track);
         playingArtist.setText(artist);
         playingArtist.setVisibility(artist.isEmpty() ? GONE : VISIBLE);
-        playingBlock.setAlpha(night ? 0.48f : 1f);
+        playingBlock.setAlpha(1f);
         if (playingBlock.getVisibility() != VISIBLE) {
             playingBlock.setVisibility(VISIBLE);
             if (!immediate) fadeView(playingBlock, true, 900);
-            else playingBlock.setAlpha(night ? 0.48f : 1f);
+            else playingBlock.setAlpha(1f);
         }
     }
 
@@ -724,19 +1050,27 @@ public class DashboardView extends FrameLayout {
         if (briefShowing == show) return;
         briefShowing = show;
         if (show) {
-            fadeView(homeSlot, false, 800);
-            fadeView(daisySlot, false, 800);
-            fadeView(nextSlot, false, 800);
+            fadeView(nextBlock, false, 800);
+            fadeView(statusBlock, false, 800);
+            fadeView(voiceBar, false, 800);
             fadeView(noteBlock, false, 800);
-            fadeView(noteRule, false, 800);
+            fadeView(playingBlock, false, 800);
+            fadeView(railDatum, false, 800);
+            fadeView(railBlock, false, 800);
+            fadeView(dashPageTv, false, 800);
+            fadeView(calendarView, false, 800);
             handler.postDelayed(new Runnable() {
                 public void run() {
                     if (!active || !briefShowing) return;
-                    homeSlot.setVisibility(GONE);
-                    daisySlot.setVisibility(GONE);
-                    nextSlot.setVisibility(GONE);
+                    nextBlock.setVisibility(GONE);
+                    statusBlock.setVisibility(GONE);
+                    voiceBar.setVisibility(GONE);
                     noteBlock.setVisibility(GONE);
-                    noteRule.setVisibility(GONE);
+                    playingBlock.setVisibility(GONE);
+                    railDatum.setVisibility(GONE);
+                    railBlock.setVisibility(GONE);
+                    dashPageTv.setVisibility(GONE);
+                    calendarView.setVisibility(GONE);
                     briefBlock.setVisibility(VISIBLE);
                     fadeView(briefBlock, true, 1000);
                 }
@@ -749,7 +1083,11 @@ public class DashboardView extends FrameLayout {
                     briefBlock.setVisibility(GONE);
                     populateLedger();
                     populateNote();
-                    View[] views = new View[]{homeSlot, daisySlot, nextSlot, noteBlock, noteRule};
+                    populateDash();
+                    renderPlaying(true);
+                    calendarView.setVisibility(VISIBLE);
+                    View[] views = new View[]{nextBlock, statusBlock, voiceBar, noteBlock,
+                            playingBlock, railDatum, railBlock, dashPageTv, calendarView};
                     for (View v : views) {
                         if (v.getVisibility() == VISIBLE) fadeView(v, true, 900);
                     }
@@ -783,6 +1121,7 @@ public class DashboardView extends FrameLayout {
             lastClock = digits;
             clockTv.setText(digits);
             meridiemTv.setText(meridiem);
+            calendarView.invalidate();
             if (active && !firstRender) {
                 ObjectAnimator a = ObjectAnimator.ofFloat(clockRow, "alpha", 0.35f, 1f);
                 a.setDuration(600);
@@ -794,23 +1133,13 @@ public class DashboardView extends FrameLayout {
 
         updateNightState();
         clockRow.setVisibility(clockEnabled ? VISIBLE : GONE);
-        modeRow.setVisibility(clockEnabled ? VISIBLE : GONE);
+        // Date and weather keep their own full-size lines at night too:
+        // essential information never condenses.
         String fullDate = new SimpleDateFormat("EEEE, MMMM d", Locale.US).format(nowDate);
-        if (night) {
-            String temp = temperatureOnly();
-            dateTv.setText(temp.isEmpty() ? fullDate : fullDate + " \u00B7 " + temp);
-            weatherTv.setVisibility(GONE);
-        } else {
-            dateTv.setText(fullDate);
-            weatherTv.setText(weatherEnabled && weather != null ? displayWeather(weather) : "");
-            weatherTv.setVisibility(clockEnabled && weatherEnabled ? VISIBLE : GONE);
-        }
+        dateTv.setText(fullDate);
+        weatherTv.setText(weatherEnabled && weather != null ? displayWeather(weather) : "");
+        weatherTv.setVisibility(clockEnabled && weatherEnabled ? VISIBLE : GONE);
         dateTv.setVisibility(clockEnabled ? VISIBLE : GONE);
-
-        String mode = feed != null && feed.houseMode != null && !feed.houseMode.trim().isEmpty()
-                ? feed.houseMode.trim() : "Home";
-        modeTv.setText(mode.toUpperCase(Locale.US));
-        modeDot.setMode(mode, night);
         updateDuskOverlay();
     }
 
@@ -836,16 +1165,11 @@ public class DashboardView extends FrameLayout {
         return out.toString();
     }
 
-    private String temperatureOnly() {
-        if (weather == null) return "";
-        String w = weather.trim();
-        int space = w.indexOf(' ');
-        return space > 0 ? w.substring(0, space) : w;
-    }
-
     private void updateDuskOverlay() {
+        // At night the uniform dim owns the darkening; the dusk ramp
+        // only warms the backdrop on the way there.
         if (night) {
-            duskOverlay.setAlpha(0.35f);
+            duskOverlay.setAlpha(0f);
             return;
         }
         Calendar cal = Calendar.getInstance();
@@ -884,84 +1208,67 @@ public class DashboardView extends FrameLayout {
         return result;
     }
 
+    /** Night detection is unchanged (house Night mode, or 23:00 to
+     *  06:30 local). What night DOES changed in v0.5.0: instead of a
+     *  parchment recolour, a hidden calendar, and suppressed rows,
+     *  the single black veil fades in over the identical paper face
+     *  and everything simply gets dimmer, calendar included. */
     private void updateNightState() {
         Calendar cal = Calendar.getInstance();
         int minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
         boolean modeNight = feed != null && feed.houseMode != null && "Night".equalsIgnoreCase(feed.houseMode.trim());
         boolean timeNight = minute >= 23 * 60 || minute < 6 * 60 + 30;
         boolean newNight = modeNight || timeNight;
+        modeNightNow = modeNight;
         if (!nightInitialized) {
             night = newNight;
             nightInitialized = true;
-            nightOverlay.setAlpha(night ? 0.97f : 0f);
+            nightDim.setAlpha(night ? NIGHT_DIM_ALPHA : 0f);
             applyPalette();
             populateLedger();
             populateNote();
+            populateDash();
             return;
         }
         if (newNight == night) return;
         night = newNight;
-        final float target = night ? 0.97f : 0f;
-        ObjectAnimator a = ObjectAnimator.ofFloat(nightOverlay, "alpha", nightOverlay.getAlpha(), target);
+        final float target = night ? NIGHT_DIM_ALPHA : 0f;
+        ObjectAnimator a = ObjectAnimator.ofFloat(nightDim, "alpha", nightDim.getAlpha(), target);
         a.setDuration(30000L);
         a.setInterpolator(new DecelerateInterpolator());
         a.start();
         applyPalette();
         populateLedger();
         populateNote();
+        populateDash();
         if (night) setBriefShowing(false);
     }
 
+    /** One palette now, day and night (Render B). The method stays
+     *  because populate paths call it; it simply pins the paper
+     *  colours unconditionally. */
     private void applyPalette() {
-        int primary = night ? parchment(0.65f) : ink(0.92f);
-        int hero = night ? parchment(0.65f) : ink(0.86f);
-        int secondary = night ? parchment(0.48f) : ink(0.72f);
-        int label = secondary;
-        clockTv.setTextColor(hero);
-        meridiemTv.setTextColor(secondary);
-        dateTv.setTextColor(primary);
-        weatherTv.setTextColor(primary);
-        modeTv.setTextColor(night ? parchment(0.42f) : primary);
-        hairline.setBackgroundColor(night ? parchment(0.16f) : ink(0.16f));
-        setSlotColors(homeSlot, label, primary);
-        setSlotColors(daisySlot, label, primary);
-        setSlotColors(nextSlot, label, primary);
-        daisyNote.setTextColor(secondary);
-        nextTime.setTextColor(secondary);
-        for (int i = 0; i < briefBlock.getChildCount(); i++) {
-            View child = briefBlock.getChildAt(i);
-            if (child instanceof TextView) ((TextView) child).setTextColor(primary);
-        }
-        briefTitle.setTextColor(primary);
-        for (TextView line : briefLines) line.setTextColor(primary);
-        noteBody.setTextColor(primary);
-        noteAttribution.setTextColor(night ? parchment(0.48f) : accent(0.85f));
-        noteRule.setBackgroundColor(night ? parchment(0.30f) : accent(0.55f));
-        playingTrack.setTextColor(primary);
-        playingArtist.setTextColor(secondary);
-        if (playingBlock.getVisibility() == VISIBLE) playingBlock.setAlpha(night ? 0.48f : 1f);
-    }
-
-    private void setSlotColors(FrameLayout slot, int labelColor, int valueColor) {
-        colorizeSlot(slot, labelColor, valueColor, night ? parchment(0.48f) : ink(0.72f));
-    }
-
-    private void colorizeSlot(View view, int labelColor, int valueColor, int secondaryColor) {
-        if (view instanceof TextView) {
-            TextView t = (TextView) view;
-            if (t == daisyNote || t == nextTime) {
-                t.setTextColor(secondaryColor);
-                return;
-            }
-            String s = t.getText() == null ? "" : t.getText().toString();
-            boolean isLabel = "HOME".equals(s) || "DAISY".equals(s) || "NEXT".equals(s);
-            t.setTextColor(isLabel ? labelColor : valueColor);
-            return;
-        }
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) colorizeSlot(group.getChildAt(i), labelColor, valueColor, secondaryColor);
-        }
+        clockTv.setTextColor(ink(0.96f));
+        meridiemTv.setTextColor(col(MID, 1f));
+        dateTv.setTextColor(ink(0.96f));
+        weatherTv.setTextColor(col(SECONDARY, 1f));
+        datumRule.setBackgroundColor(col(HAIRLINE, 1f));
+        nextLabel.setTextColor(col(NEXT_INK, 1f));
+        nextTitle.setTextColor(ink(0.96f));
+        briefEyebrow.setTextColor(accent(0.90f));
+        briefTitle.setTextColor(ink(0.96f));
+        for (TextView line : briefLines) line.setTextColor(ink(0.88f));
+        voiceBar.setBackgroundColor(accent(0.90f));
+        noteBody.setTextColor(ink(0.92f));
+        noteAttribution.setTextColor(accent(0.88f));
+        playingEyebrow.setTextColor(accent(0.90f));
+        playingTrack.setTextColor(ink(0.96f));
+        playingArtist.setTextColor(ink(0.82f));
+        railDatum.setBackgroundColor(col(HAIRLINE, 1f));
+        dashTag.setTextColor(accent(1f));
+        dashLine.setTextColor(col(INK_SOFT, 1f));
+        dashPageTv.setTextColor(col(FAINT, 1f));
+        calendarView.invalidate();
     }
 
     private boolean feedStale() {
@@ -1161,43 +1468,195 @@ public class DashboardView extends FrameLayout {
         return out.toString();
     }
 
-    private static class ModeDot extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private String mode = "Home";
-        private boolean night;
-
-        ModeDot(Context c) {
-            super(c);
-            setWillNotDraw(false);
+    /** One presence line for the status block: a coloured dot plus
+     *  text, or (note lines) text only, indented to the text rail. */
+    private static class StatusLine {
+        final int dotColor;
+        final String text;
+        final boolean note;
+        StatusLine(int dotColor, String text, boolean note) {
+            this.dotColor = dotColor;
+            this.text = text;
+            this.note = note;
         }
+    }
 
-        void setMode(String newMode, boolean isNight) {
-            mode = newMode == null ? "Home" : newMode;
-            night = isNight;
-            invalidate();
+    private static class Dot extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Dot(Context c, int colorRgb) {
+            super(c);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(col(colorRgb, 1f));
+            setWillNotDraw(false);
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
             float r = Math.min(getWidth(), getHeight()) / 2f;
-            if ("Away".equalsIgnoreCase(mode)) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(Math.max(1f, getWidth() * 0.2f));
-                paint.setColor(Color.argb(140, Color.red(INK), Color.green(INK), Color.blue(INK)));
-                canvas.drawCircle(cx, cy, r - paint.getStrokeWidth() / 2f, paint);
-                return;
+            canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, r, paint);
+        }
+    }
+
+    /**
+     * The wall calendar, drawn on canvas inside its pinned block
+     * (panel x1360 y144, 2304x1700; all math here is in block-relative
+     * panel px, converted with P()). Render B treatment: an editorial
+     * wall calendar on open plaster. Month in Newsreader Regular 128,
+     * weekday headers Source Sans SemiBold 48 tracked in #6B6046 over
+     * a #C9BB9C rule, one #DDD0B2 hairline under each week row, no
+     * vertical gridlines. Numerals Newsreader 72 in faint tan #8A7C5C
+     * (past days and non-month padding lighter, #B3A582, and padding
+     * days DO render their numerals). Today is a FILLED #24424D tile,
+     * radius 28, its numeral Source Sans SemiBold in paper #F4ECDB.
+     * Every current-month day with events carries the first event's
+     * title word-wrapped to two lines (never cut mid-word) with a
+     * "+N more" tally under it; today with no events reads "Today".
+     * ALL weeks of the month render. The month always comes from the
+     * device clock; feed events overlay only when the feed's calendar
+     * month matches it, so a stale or absent calendar field degrades
+     * to a plain grid. One palette day and night: at night the parent
+     * dims the whole face uniformly instead.
+     */
+    private class CalendarGrid extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF tileRect = new RectF();
+        private final String[] weekdayLabels = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+
+        CalendarGrid(Context c) {
+            super(c);
+            setWillNotDraw(false);
+        }
+
+        private int eventTotal(int dom, String monthKey) {
+            if (feed == null || !feed.hasCalendar() || !monthKey.equals(feed.calendarMonth)) return 0;
+            Integer total = feed.calendarTotals.get(dom);
+            return total == null ? 0 : total.intValue();
+        }
+
+        private String firstEventTitle(int dom, String monthKey) {
+            if (feed == null || !feed.hasCalendar() || !monthKey.equals(feed.calendarMonth)) return null;
+            List<MuseFeed.CalEvent> events = feed.calendarEvents.get(dom);
+            if (events == null) return null;
+            for (MuseFeed.CalEvent e : events) {
+                if (e.title != null && !e.title.trim().isEmpty()) return e.title.trim();
             }
+            return null;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            Calendar now = Calendar.getInstance();
+            int year = now.get(Calendar.YEAR);
+            int month = now.get(Calendar.MONTH);
+            int today = now.get(Calendar.DAY_OF_MONTH);
+            String monthKey = new SimpleDateFormat("yyyy-MM", Locale.US).format(now.getTime());
+
+            Calendar first = Calendar.getInstance();
+            first.set(year, month, 1);
+            int daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH);
+            int startOffset = first.get(Calendar.DAY_OF_WEEK) - 1; // Sunday first
+            Calendar prev = (Calendar) first.clone();
+            prev.add(Calendar.MONTH, -1);
+            int prevDays = prev.getActualMaximum(Calendar.DAY_OF_MONTH);
+            int weeks = (int) Math.ceil((startOffset + daysInMonth) / 7.0);
+            float colW = 2304f / 7f;
+            int gridTop = 282;
+            int rowH = 236;
+
+            // Month title, Newsreader Regular 128, flush left.
             paint.setStyle(Paint.Style.FILL);
-            if ("Night".equalsIgnoreCase(mode)) {
-                paint.setColor(Color.argb(191, Color.red(UMBER), Color.green(UMBER), Color.blue(UMBER)));
-            } else if (night) {
-                paint.setColor(parchment(0.42f));
-            } else {
-                paint.setColor(accent(0.80f));
+            paint.setTypeface(newsRegular36);
+            paint.setTextSize(P(128));
+            paint.setLetterSpacing(-0.01f);
+            paint.setFakeBoldText(false);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setColor(ink(0.96f));
+            String monthName = new SimpleDateFormat("MMMM", Locale.US).format(now.getTime());
+            canvas.drawText(monthName, P(24), P(118), paint);
+
+            // Weekday headers, Source Sans SemiBold 48 tracked 0.125
+            // in #6B6046, left-aligned on the same rail.
+            paint.setTypeface(sansSemiBold);
+            paint.setTextSize(P(48));
+            paint.setLetterSpacing(0.125f);
+            paint.setColor(col(HEADER, 1f));
+            for (int i = 0; i < 7; i++) {
+                canvas.drawText(weekdayLabels[i], P(i * colW + 24), P(238), paint);
             }
-            canvas.drawCircle(cx, cy, r, paint);
+            paint.setLetterSpacing(0f);
+
+            // Header rule (#C9BB9C, 4 panel), then a #DDD0B2 hairline
+            // under every week row.
+            paint.setColor(col(HAIRLINE, 1f));
+            canvas.drawRect(0f, P(262), P(2304), P(266), paint);
+            paint.setColor(col(HAIRLINE_SOFT, 1f));
+            for (int r = 1; r <= weeks; r++) {
+                int y = gridTop + r * rowH;
+                canvas.drawRect(0f, P(y), P(2304), P(y + 2), paint);
+            }
+
+            for (int cell = 0; cell < weeks * 7; cell++) {
+                int dom = cell - startOffset + 1;
+                boolean inMonth = dom >= 1 && dom <= daysInMonth;
+                int shown = inMonth ? dom : (dom < 1 ? prevDays + dom : dom - daysInMonth);
+                int colIdx = cell % 7;
+                int row = cell / 7;
+                float cellX = colIdx * colW;
+                int rowTop = gridTop + row * rowH;
+                boolean isToday = inMonth && dom == today;
+                boolean isPast = inMonth && dom < today;
+
+                if (isToday) {
+                    // The filled tile: the one filled surface on the
+                    // face, a matte mineral plaque.
+                    tileRect.set(P(cellX + 2), P(rowTop + 4), P(cellX + colW - 2), P(rowTop + rowH - 4));
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(accent(1f));
+                    canvas.drawRoundRect(tileRect, P(28), P(28), paint);
+                }
+
+                // Numeral: Newsreader 72 in faint tan; past days and
+                // padding days lighter; today SemiBold paper on tile.
+                if (isToday) {
+                    paint.setTypeface(sansSemiBold);
+                    paint.setColor(tilePaper(1f));
+                } else {
+                    paint.setTypeface(newsRegular36);
+                    paint.setColor(col(inMonth && !isPast ? FAINT : DIM_NUM, 1f));
+                }
+                paint.setTextSize(P(72));
+                paint.setTextAlign(Paint.Align.LEFT);
+                paint.setFakeBoldText(false);
+                canvas.drawText(String.valueOf(shown), P(cellX + 24), P(rowTop + 84), paint);
+
+                if (!inMonth) continue;
+                int total = eventTotal(dom, monthKey);
+                String title = total > 0 ? firstEventTitle(dom, monthKey) : null;
+                String[] labelLines = null;
+                if (title != null) {
+                    paint.setTypeface(sansMedium);
+                    paint.setTextSize(P(48));
+                    String wrapped = wrapWords(title, paint, P(colW - 48), 2);
+                    labelLines = wrapped.split("\n");
+                } else if (isToday) {
+                    labelLines = new String[]{"Today"};
+                }
+                if (labelLines == null) continue;
+                paint.setTypeface(sansMedium);
+                paint.setTextSize(P(48));
+                paint.setColor(isToday ? tilePaper(1f) : col(INK_SOFT, 1f));
+                for (int li = 0; li < labelLines.length; li++) {
+                    canvas.drawText(labelLines[li], P(cellX + 24), P(rowTop + 134 + li * 56), paint);
+                }
+                if (total > 1) {
+                    paint.setTypeface(sansRegular);
+                    paint.setTextSize(P(42));
+                    paint.setColor(isToday ? tilePaper(0.75f) : col(FAINT, 1f));
+                    int moreBaseline = rowTop + 134 + (labelLines.length - 1) * 56 + 38;
+                    canvas.drawText("+" + (total - 1) + " more", P(cellX + 24), P(moreBaseline), paint);
+                }
+            }
         }
     }
 }

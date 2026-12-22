@@ -10,3 +10,4 @@ producer/producer-state.json
 producer/out/
 producer/calendar-cache.json
 producer/brief-lines.json
+app/libs/

@@ -19,10 +19,12 @@ except the brief cache, which is date-gated):
   daisy     : bin/daisy_home.py verdict (SmartThings Find collar;
               fresh fix decides, stale collar = assumed home, and the
               note says which branch produced it).
-  nextEvent : Google Calendar via hatch_gws_cli (+agenda, JSON),
-              cache-first through producer/calendar-cache.json (the
-              brief-sync cron mirrors the agenda every 15 min because
-              gws times out under the systemd unit's environment).
+  nextEvent : Google Calendar via Jonathan's custom Google Calendar
+              Personal connector (calendar_personal.py agenda), mirrored
+              into producer/calendar-cache.json by the brief-sync cron
+              every 15 min. Cache-only here: no direct calendar call,
+              and never the official hatch_gws_cli lane (Jonathan's
+              order 2026-12-16).
               Earliest timed event starting in the future within 3 days;
               untitled events skipped; cross-calendar duplicates of the
               same event (same start, same location, title containment)
@@ -40,6 +42,22 @@ except the brief cache, which is date-gated):
               water). Empty array when none fire.
   message   : intentionally unset. There is no real Muse note pipeline
               yet; a stale or invented note is worse than none.
+  calendar  : Muse Dash compilation (producer/dash-calendar.json,
+              written by compile_dash_calendar.py as part of the
+              muse-dash-morning-refresh rebuild; Jonathan's direction
+              2026-11-21: the TV feed draws from the Dash compilation,
+              not a parallel calendar pipeline). Emitted only when the
+              compilation's month is the current month and its
+              compiledAt is < 36 h old; the compiledAt is carried
+              through so freshness stays explicit end to end.
+  dash      : Muse Dash items as readable text lines (v0.4.2;
+              producer/dash-items.json, written by
+              compile_dash_items.py in the same Dash refresh, right
+              after the calendar step). Today's events as {time,
+              title} lines plus the Dash's top open items as {text}
+              lines, capped at 6. Emitted only when the file's date
+              is today (America/New_York) and its compiledAt is
+              < 36 h old; the compiledAt is carried through.
 
 Publish: local out/home.json is written first, then shipped over the
 existing SSH lane to the VPS and atomically renamed into
@@ -67,7 +85,6 @@ ST_LOCATION = "2663b018-14c3-4999-9f3b-4532b8f49dd0"
 GLS_BIN = os.path.join(HOME_DIR, "workspace/custom-connectors/"
                        "custom.google-location-sharing/bin/gls")
 DAISY_HOME = os.path.join(SMART_HOME, "bin/daisy_home.py")
-GWS_BIN = "/opt/hatch/bin/hatch_gws_cli"
 HA_BASE = "http://127.0.0.1:8123"
 HA_OWNER = os.path.join(HOME_DIR, "homeassistant/config/muse_owner.json")
 BRIEF_CACHE = os.path.join(HERE, "brief-lines.json")
@@ -180,6 +197,17 @@ def _fmt_time(dt):
 
 CAL_CACHE = os.path.join(HERE, "calendar-cache.json")
 
+# Standing exclusion (Jonathan's order, restated 2026-11-25):
+# Stephany Garces's calendar is never a feed source. Applied here, at
+# the single choke point both the cache and the live pull flow
+# through, so no writer of the cache can leak her events onto the TV.
+EXCLUDED_CALENDARS = {"stephanygarces96@gmail.com"}
+
+
+def _own_events(events):
+    return [e for e in events
+            if (e.get("calendar") or "") not in EXCLUDED_CALENDARS]
+
 
 def _load_events(report):
     """Calendar events, cache-first.
@@ -187,10 +215,33 @@ def _load_events(report):
     hatch_gws_cli works from agent shells but times out under the
     systemd unit's environment (diagnosed 2026-11-21: every systemd run
     hit the 90 s cap while identical shell runs took ~7 s). The
-    muse-ambient-brief-sync cron therefore mirrors the agenda into
-    calendar-cache.json every 15 min; the producer prefers a cache
-    younger than 20 min and falls back to a direct gws call (bounded
-    at 45 s) only when the cache is missing or stale.
+    muse-ambient-brief-sync writer therefore mirrors the agenda into
+    calendar-cache.json; the producer prefers a cache younger than
+    35 min and falls back to a direct gws call (bounded at 45 s) only
+    when the cache is missing or stale.
+
+    Gate history: the freshness gate was 20 min while a 15-min cron
+    wrote the cache. On 2026-12-11 the writer moved to the HEARTBEAT
+    roster (30-min tick) and the gate was widened 20 -> 35 min
+    (Jonathan's "Go with your recommendations"): a 3-day agenda on an
+    ambient display does not need sub-20-minute freshness, and a
+    35-min gate keeps the 30-min roster cadence inside the gate for
+    the whole cycle, so the producer stays off any direct calendar lane.
+
+    2026-12-11 (later, Jonathan's order): the direct-gws fallback is
+    REMOVED. While the cache sat stale (writer retired during the
+    calendar-polling purge), every 5-minute producer run fell back to
+    a live `+agenda --days 3` call, which is exactly the aggressive
+    3-day polling Jonathan ordered stopped. The producer is now
+    cache-only: a stale or missing cache yields no events (the
+    nextEvent slot drops out) and never a gws call. The writer is the
+    muse-ambient-brief-sync agent cron (15 min) again, which keeps
+    the cache inside the 35-min gate in normal operation.
+
+    2026-12-16 (Jonathan's order): that writer reads through the
+    custom Google Calendar Personal connector only
+    (calendar_personal.py agenda). No official-connector or browser
+    fallback anywhere in the Ambient sync.
     """
     try:
         with open(CAL_CACHE) as f:
@@ -198,19 +249,17 @@ def _load_events(report):
         gen = datetime.fromisoformat(
             cache["generatedAt"].replace("Z", "+00:00"))
         age = (datetime.now(timezone.utc) - gen).total_seconds()
-        if age <= 20 * 60:
+        if age <= 35 * 60:  # gate widened 20 -> 35 min on 2026-12-11 (see docstring)
             report["nextEvent_src"] = f"calendar-cache ({int(age)}s old)"
-            return cache.get("events", [])
-        report["nextEvent_src"] = "cache stale; direct gws"
+            return _own_events(cache.get("events", []))
+        report["nextEvent_src"] = "cache stale; no events (no direct calendar fallback; custom-connector cache only)"
+        return []
     except FileNotFoundError:
-        report["nextEvent_src"] = "no cache; direct gws"
+        report["nextEvent_src"] = "no cache; no events (no direct calendar fallback; custom-connector cache only)"
+        return []
     except Exception as e:
-        report["nextEvent_src"] = f"cache unreadable ({e}); direct gws"
-    rc, out, _ = run([GWS_BIN, "calendar", "+agenda", "--days", "3",
-                      "--format", "json"], timeout=45)
-    if rc != 0:
-        raise RuntimeError(f"gws rc={rc}")
-    return json.loads(out).get("events", [])
+        report["nextEvent_src"] = f"cache unreadable ({e}); no events (no direct calendar fallback; custom-connector cache only)"
+        return []
 
 
 def src_next_event(report, now_et):
@@ -260,6 +309,113 @@ def src_next_event(report, now_et):
         when = f"{best['start'].strftime('%a')}, {_fmt_time(best['start'])}"
     report["nextEvent"] = "calendar-live"
     return {"title": best["title"], "time": when}
+
+
+DASH_CALENDAR = os.path.join(HERE, "dash-calendar.json")
+DASH_CALENDAR_MAX_AGE_S = 36 * 3600
+
+
+def src_calendar(report, now_et):
+    """Wall-calendar month data, sourced from the Muse Dash compilation.
+
+    dash-calendar.json is written by compile_dash_calendar.py when the
+    Muse Dash refreshes (muse-dash-morning-refresh cron); this
+    producer only adapts it into the feed schema. Age-gated like the
+    brief cache: a stale Dash compilation drops the field so the TV
+    renders a plain month grid rather than freezing wrong data on the
+    wall.
+    """
+    try:
+        with open(DASH_CALENDAR) as f:
+            compiled = json.load(f)
+    except FileNotFoundError:
+        report["calendar"] = "no dash compilation yet; omitted"
+        return None
+    except Exception as e:
+        report["calendar_err"] = str(e)[:120]
+        return None
+    if compiled.get("month") != now_et.strftime("%Y-%m"):
+        report["calendar"] = "dash compilation is for another month; omitted"
+        return None
+    try:
+        gen = datetime.fromisoformat(
+            compiled["compiledAt"].replace("Z", "+00:00"))
+        age = (datetime.now(timezone.utc) - gen).total_seconds()
+    except Exception as e:
+        report["calendar_err"] = f"compiledAt unparsable: {e}"
+        return None
+    if age > DASH_CALENDAR_MAX_AGE_S:
+        report["calendar"] = f"dash compilation {int(age / 3600)}h old; omitted"
+        return None
+    days = compiled.get("days") or {}
+    if not days:
+        report["calendar"] = "dash compilation has no event days; omitted"
+        return None
+    report["calendar"] = (f"dash compilation ({int(age)}s old, "
+                          f"{len(days)} event days)")
+    return {"month": compiled["month"],
+            "compiledAt": compiled["compiledAt"],
+            "days": days}
+
+
+DASH_ITEMS = os.path.join(HERE, "dash-items.json")
+DASH_ITEMS_MAX_AGE_S = 36 * 3600
+DASH_MAX_LINES = 6
+
+
+def src_dash(report, now_et):
+    """Muse Dash items for the dashboard footer register (v0.4.2).
+
+    dash-items.json is written by compile_dash_items.py when the Muse
+    Dash refreshes (muse-dash-morning-refresh cron), from the Dash
+    compilation itself: today's events off dash-calendar.json and the
+    top open items off the Dash's compiled data block. Date-gated as
+    strictly as the brief cache (the events are today's only on the
+    compile date) and age-gated at the same 36 h as the calendar, so
+    a stalled Dash refresh retires the field instead of freezing
+    yesterday's items on the wall.
+    """
+    try:
+        with open(DASH_ITEMS) as f:
+            compiled = json.load(f)
+    except FileNotFoundError:
+        report["dash"] = "no dash items compilation yet; omitted"
+        return None
+    except Exception as e:
+        report["dash_err"] = str(e)[:120]
+        return None
+    if compiled.get("date") != now_et.strftime("%Y-%m-%d"):
+        report["dash"] = "dash items are for another date; omitted"
+        return None
+    try:
+        gen = datetime.fromisoformat(
+            compiled["compiledAt"].replace("Z", "+00:00"))
+        age = (datetime.now(timezone.utc) - gen).total_seconds()
+    except Exception as e:
+        report["dash_err"] = f"compiledAt unparsable: {e}"
+        return None
+    if age > DASH_ITEMS_MAX_AGE_S:
+        report["dash"] = f"dash items {int(age / 3600)}h old; omitted"
+        return None
+    lines = []
+    for ln in compiled.get("lines") or []:
+        if not isinstance(ln, dict):
+            continue
+        if ln.get("title"):
+            lines.append({"time": ln.get("time"),
+                          "title": str(ln["title"])[:110]})
+        elif ln.get("text"):
+            lines.append({"text": str(ln["text"])[:110]})
+        if len(lines) >= DASH_MAX_LINES:
+            break
+    if not lines:
+        report["dash"] = "dash items compilation has no lines; omitted"
+        return None
+    report["dash"] = (f"dash compilation ({int(age)}s old, "
+                      f"{len(lines)} lines)")
+    return {"compiledAt": compiled["compiledAt"],
+            "date": compiled["date"],
+            "lines": lines}
 
 
 def src_brief(report, now_et):
@@ -386,6 +542,14 @@ def main():
     brief = src_brief(report, now_et)
     if brief:
         payload["brief"] = brief
+        verified += 1
+    calendar = src_calendar(report, now_et)
+    if calendar:
+        payload["calendar"] = calendar
+        verified += 1
+    dash = src_dash(report, now_et)
+    if dash:
+        payload["dash"] = dash
         verified += 1
     now_playing, alerts = src_now_playing_and_alerts(report, now_utc)
     if now_playing:
