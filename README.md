@@ -277,6 +277,10 @@ narrow two-verb UserService and reads them back. The grant is
 always Jonathan's tap inside Shizuku; the app only requests. Full
 record: `docs/v0.6.0-shizuku-boost-2026-12-22.md`.
 
+## Updates with Obtainium
+
+Or add this repo in [Obtainium](https://github.com/ImranR98/Obtainium): it tracks the GitHub releases and keeps the app updated automatically. It works really well.
+
 ## License
 
 MIT, see LICENSE. The bundled typefaces (Caveat for Art mode; Newsreader
